@@ -1,0 +1,61 @@
+name: Backup semanal de RTDB
+
+on:
+  schedule:
+    # Domingos 04:00 UTC (06:00 en Canarias en invierno).
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backup-rtdb
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Exportar, cifrar y versionar la base de datos
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Exportar y cifrar RTDB
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: node scripts/backup-rtdb.mjs exportar
+
+      - name: Verificar el backup generado
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: node scripts/backup-rtdb.mjs verificar backups/rtdb/ultimo.enc.json
+
+      - name: Crear commit y subir a main
+        run: |
+          if [ -z "$(git status --porcelain -- backups/rtdb)" ]; then
+            echo "Sin cambios en el backup (contenido idéntico)."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282@users.noreply.github.com'
+          git add backups/rtdb
+          git commit -m "chore: backup semanal cifrado de RTDB"
+          git pull --rebase origin main
+          git push origin HEAD:main

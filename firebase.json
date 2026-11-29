@@ -1,6 +1,6 @@
 {
-  "storage": {
-    "rules": "storage.rules"
+  "database": {
+    "rules": "database.rules.json"
   },
   "hosting": {
     "public": "dist",

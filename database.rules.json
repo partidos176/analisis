@@ -1,0 +1,35 @@
+{
+  "rules": {
+    ".read": "auth != null",
+    ".write": "auth != null",
+
+    "sharedVideos": {
+      ".read": false,
+      ".write": false
+    },
+
+    "matches": {
+      "$matchId": {
+        "audios": {
+          "$audioId": {
+            "dataUrl": { ".validate": false },
+            "audio": { ".validate": false },
+            "downloadURL": { ".validate": false }
+          }
+        }
+      }
+    },
+
+    "buzanada_matches": {
+      "$matchId": {
+        "audios": {
+          "$audioId": {
+            "dataUrl": { ".validate": false },
+            "audio": { ".validate": false },
+            "downloadURL": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}
