@@ -10,7 +10,7 @@
     "server": "node server.js",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "npm run build && firebase deploy --only hosting",
+    "deploy": "npm run build && firebase deploy --only hosting,database",
     "backup:rtdb": "node scripts/backup-rtdb.mjs exportar",
     "backup:rtdb:verificar": "node scripts/backup-rtdb.mjs verificar",
     "limpiar:rtdb": "node scripts/limpiar-rtdb.mjs plan",

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { auth, db, onAuthStateChanged, signOut, ref, set, push, onValue, update, remove, get } from './firebase';
-import { guardarAudioNota, leerAudioNota, borrarAudioNota, limpiarAudiosAntiguos, DIAS_RETENCION_AUDIO } from './persistencia';
+import { guardarAudioNota, borrarAudioNota, limpiarAudiosAntiguos, DIAS_RETENCION_AUDIO } from './persistencia';
 import Login from './components/Login';
 import html2canvas from 'html2canvas';
 import { loadFFmpeg, cutVideoSingle, cutVideoMultiple, isBrowserCutSupported } from './ffmpegCut';
@@ -154,8 +154,9 @@ const asistentesDelGol = (g, playersList, subsList, fallback) => {
 
 // Firebase Realtime Database no acepta `undefined` ni arrays dispersos en `update`.
 // Convertimos `undefined` -> null y los arrays dispersos a arrays densos/objetos.
-// Además, RTDB solo debe contener TEXTO: nunca base64 de audio/vídeo ni blobs.
-// Cualquier dato codificado (data:) o cadena gigante se descarta antes de escribir.
+// Los datos codificados (data:) y las cadenas gigantes se descartan en los
+// payloads genéricos. El audio de las notas se escribe aparte, en su propio nodo
+// `audios/<id>/dataUrl`, y caduca a los 30 días con `scripts/limpiar-rtdb.mjs`.
 const MAX_TEXTO_RTDB = 100000;
 const sanitizeForFirebase = (value) => {
   if (value === undefined) return null;
@@ -814,7 +815,7 @@ export default function App() {
   const [grabandoAudio, setGrabandoAudio] = useState(false);
   const [audiosVario, setAudiosVario] = useState([]);
   const [subiendoAudio, setSubiendoAudio] = useState(false);
-  // Borra una nota de voz (metadatos en la nube y audio en IndexedDB).
+  // Borra una nota de voz (audio y metadatos en la nube, o copia local de respaldo).
   const borrarNotaVoz = (nota) => {
     if (!nota) return;
     if (nota.id) borrarAudioNota(nota.id).catch((err) => console.warn('No se pudo borrar el audio local:', err));
@@ -908,37 +909,39 @@ export default function App() {
         const idAud = 'a' + Date.now() + Math.floor(Math.random() * 1000000);
         setSubiendoAudio(true);
         stream.getTracks().forEach((t) => t.stop());
-        let idNota = idAud;
-        let errorSubida = null;
+        let dataUrl = null;
         try {
-          if (!currentMatch || !currentMatch.id) throw new Error('Abre primero un partido para guardar la nota');
-          // RTDB recibe SOLO metadatos de texto. El audio jamás se sube a Firebase.
-          await set(ref(db, `matches/${currentMatch.id}/audios/${idAud}`), {
-            nombre, fecha: ts, minuto: minutoGrab, tipo, texto: ''
-          });
-        } catch (err) {
-          idNota = 'local-' + idAud;
-          errorSubida = 'Nota guardada solo en este navegador: ' + ((err && err.message) || err);
-          console.warn('La nota no se pudo guardar en Firebase; queda en local:', err);
-        }
-        try {
-          const dataUrl = await new Promise((resolve, reject) => {
+          dataUrl = await new Promise((resolve, reject) => {
             const rd = new FileReader();
             rd.onload = () => resolve(rd.result);
             rd.onerror = () => reject(rd.error || new Error('No se pudo leer el audio'));
             rd.readAsDataURL(finalBlob);
           });
-          // El audio se guarda únicamente en IndexedDB y caduca a los 30 días.
-          await guardarAudioNota(idNota, dataUrl, ts);
-          setAudiosVario((prev) => [...prev, {
-            id: idNota, url: dataUrl, nombre, fecha: ts, minuto: minutoGrab, tipo, texto: '',
-            soloLocal: idNota !== idAud, errorSubida
-          }]);
         } catch (err) {
-          console.error('Error guardando el audio en este navegador:', err);
+          console.warn('No se pudo convertir el audio a data URL:', err);
+        }
+        try {
+          if (!currentMatch || !currentMatch.id) throw new Error('Abre primero un partido para guardar la nota');
+          if (!dataUrl) throw new Error('No se pudo leer el audio');
+          if (finalBlob.size > 7 * 1024 * 1024) throw new Error('Nota demasiado larga para RTDB (máx ~7 MB)');
+          // El audio y sus metadatos se guardan en RTDB. `scripts/limpiar-rtdb.mjs`
+          // elimina el `dataUrl` a los 30 días y conserva los metadatos de texto.
+          await set(ref(db, `matches/${currentMatch.id}/audios/${idAud}`), {
+            nombre, fecha: ts, minuto: minutoGrab, tipo, texto: '', dataUrl
+          });
+        } catch (err) {
+          // Sin conexión o sin permisos: la nota queda solo en este navegador.
+          const errorSubida = 'No se pudo guardar en la nube: ' + ((err && err.message) || err);
+          console.error('Error guardando audio en RTDB:', err);
+          const idLocal = 'local-' + idAud;
+          let urlLocal = url;
+          if (dataUrl) {
+            try { await guardarAudioNota(idLocal, dataUrl, ts); urlLocal = dataUrl; }
+            catch (err2) { console.warn('No se pudo guardar el audio en IndexedDB:', err2); }
+          }
           setAudiosVario((prev) => [...prev, {
-            id: idNota, url, nombre, fecha: ts, minuto: minutoGrab, tipo, texto: '',
-            soloLocal: true, errorSubida: 'No se pudo guardar el audio en este navegador'
+            id: idLocal, url: urlLocal, nombre, fecha: ts, minuto: minutoGrab, tipo, texto: '',
+            soloLocal: true, errorSubida
           }]);
         } finally {
           setSubiendoAudio(false);
@@ -1069,38 +1072,28 @@ export default function App() {
   useEffect(() => {
     const id = currentMatch && currentMatch.id;
     if (!id) { setAudiosVario([]); return; }
-    let cancelado = false;
     const audiosRef = ref(db, `matches/${id}/audios`);
-    const off = onValue(audiosRef, async (snap) => {
+    const off = onValue(audiosRef, (snap) => {
       if (!snap.exists()) {
-        if (!cancelado) setAudiosVario((prev) => prev.filter((x) => x && String(x.id || '').startsWith('local-')));
+        setAudiosVario((prev) => prev.filter((x) => x && String(x.id || '').startsWith('local-')));
         return;
       }
       const val = snap.val();
-      // De Firebase solo leemos metadatos de texto; el audio se recupera de IndexedDB.
-      const base = Object.entries(val).map(([key, a]) => ({
+      const list = Object.entries(val).map(([key, a]) => ({
         id: key,
+        url: (a && (a.dataUrl || a.downloadURL)) || null,
         nombre: a && a.nombre,
         fecha: a && a.fecha,
         minuto: a && a.minuto,
         tipo: a && a.tipo,
         texto: (a && a.texto) || ''
       }));
-      const list = await Promise.all(base.map(async (n) => {
-        try {
-          const local = await leerAudioNota(n.id);
-          return { ...n, url: (local && local.dataUrl) || null };
-        } catch (_) {
-          return { ...n, url: null };
-        }
-      }));
-      if (cancelado) return;
       setAudiosVario((prev) => {
         const locales = prev.filter((x) => x && String(x.id || '').startsWith('local-'));
         return [...list, ...locales];
       });
     });
-    return () => { cancelado = true; off(); };
+    return () => off();
   }, [currentMatch && currentMatch.id]);
 
   // Retención del audio local: 30 días como máximo.
@@ -8558,7 +8551,7 @@ const minutosPorJornada = [];
               }}>
                 {audiosVario.length === 0 && !subiendoAudio ? (
                   <p style={{ color: 'var(--text-secondary)', textAlign: 'center' }}>
-                    Aún no hay audios. Pulsa el botón <strong>VARIO</strong> (arriba) para grabar uno.
+                    Aún no hay audios. Pulsa el botón <strong>NOTA VOZ</strong> (arriba) para grabar uno.
                   </p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>

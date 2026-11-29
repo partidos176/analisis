@@ -1,6 +1,6 @@
-// Audio de las notas de voz: SOLO en el navegador (IndexedDB).
-// En Realtime Database se guardan únicamente metadatos de texto
-// (nombre, fecha, minuto, tipo, texto). El audio se conserva 30 días.
+// Respaldo local de notas de voz cuando RTDB no está disponible (IndexedDB).
+// Normalmente el audio se guarda en Realtime Database y `limpiar-rtdb.mjs`
+// elimina su `dataUrl` a los 30 días. Estas copias locales también caducan.
 
 const DB_NAME = 'analisis-audios';
 const DB_VERSION = 1;

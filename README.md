@@ -25,7 +25,7 @@ Al iniciar sesión se accede a un menú con tres modos:
 | `DATOS` | Datos del partido: equipos, jornada y metadatos. |
 | `POSESIÓN` | Posesión propia/rival y disputas. En la tabla por minutos, los porcentajes de posesión propia y rival se muestran siempre en negro. |
 | `VÍDEOS` | Carga/gestión del vídeo del partido y reproducción. Los offsets de sincronización se guardan por partido/vídeo, así que al reabrir basta con cargar el vídeo. El desplegable de filtros incluye la opción `NOTAS`, que muestra todas las notas con su texto editable; al pulsar el minuto, el vídeo va a ese punto en silencio. |
-| `NOTA VOZ` | Notas asociadas al análisis, numeradas consecutivamente desde la 1 (reproducir audio, minuto ajustable con `+`/`-`, bloque de texto editable y acciones; sin nombre de archivo ni etiqueta «Nube»). En Firebase solo se guardan **metadatos de texto** (texto, minuto, fecha, tipo y nombre); el audio se guarda únicamente en IndexedDB del navegador y se elimina automáticamente a los 30 días. |
+| `NOTA VOZ` | Notas asociadas al análisis, numeradas consecutivamente desde la 1 (reproducir audio, minuto ajustable con `+`/`-`, bloque de texto editable y acciones; sin nombre de archivo ni etiqueta «Nube»). El audio y sus metadatos (texto, minuto, fecha, tipo y nombre) se guardan en Realtime Database (máx. ~7 MB por nota); el workflow de limpieza borra el audio a los 30 días y conserva los metadatos. Si no se puede subir, la nota queda de respaldo en IndexedDB del navegador. |
 
 ### TOTALES — pestañas
 `TOTAL RESULTADOS`, `TOTAL GOLES`, `TOTAL ACCIONES`, `PERIODO/ACCIÓN`, `TOTAL %`, `TOTAL POSESIÓN`, `TOTAL JUGADO`, `MINUTOS JORNADA`, `DATOS JUGADOR`, `CADETES`.
@@ -115,10 +115,11 @@ Abrir `http://localhost:5173`.
 pnpm build
 ```
 
-### Deploy (Firebase Hosting)
+### Deploy (Firebase Hosting + reglas de Realtime Database)
 ```bash
 pnpm deploy
 ```
+Publica `dist` y las reglas de `database.rules.json` (necesarias para que se guarden las notas de voz).
 
 ---
 
@@ -138,12 +139,12 @@ pnpm deploy
 - `engines.node` y `.nvmrc` los actualiza el workflow `update-node.yml` a la última LTS de Node.js (03:00 UTC diario).
 - **Dependabot** diario: npm a las 04:30 y GitHub Actions a las 05:30 (hora de Madrid), agrupado en `todas` y con `target-branch: main`. Las actualizaciones *major* se gestionan manualmente.
 - **CI** (`ci.yml`): instala con pnpm y comprueba el build; el auto-merge de Dependabot espera a que CI pase antes de fusionar.
-- Reglas de Realtime Database en `database.rules.json` (declaradas en `firebase.json`). Deben publicarse en Firebase Console → Realtime Database → Rules; prohíben cualquier escritura en `sharedVideos` y los campos `dataUrl`/`audio`/`downloadURL` de las notas.
-- **Política de datos**: RTDB contiene solo texto. El audio de las notas se guarda en IndexedDB (`src/persistencia.js`) y caduca a los 30 días al abrir la app. `sanitizeForFirebase` descarta cualquier cadena `data:` o mayor de 100.000 caracteres antes de escribir en Firebase.
+- Reglas de Realtime Database en `database.rules.json` (declaradas en `firebase.json`). Se publican con `pnpm deploy` (o manualmente en Firebase Console → Realtime Database → Rules); prohíben cualquier escritura en `sharedVideos` y permiten `dataUrl` en las notas. Tras cambiar las reglas, hay que volver a publicarlas para que las notas de voz se guarden.
+- **Política de datos**: el audio de las notas se guarda en RTDB (`matches/<id>/audios/<id>/dataUrl`) y se elimina automáticamente a los 30 días mediante `limpieza-rtdb.yml`; los metadatos de texto se conservan. Si la subida falla, `src/persistencia.js` guarda una copia local en IndexedDB con caducidad de 30 días. `sanitizeForFirebase` descarta cadenas `data:` o mayores de 100.000 caracteres en los payloads genéricos; el audio se escribe aparte en su propio nodo.
 - **Backup y limpieza** (mismo patrón que `facturasypresupuestosatm`): `backup-rtdb.yml` exporta y cifra la RTDB cada domingo 04:00 UTC en `backups/rtdb/` (excluyendo `sharedVideos`); `limpieza-rtdb.yml` ejecuta cada día a las 05:00 UTC `scripts/limpiar-rtdb.mjs ejecutar`, que borra `sharedVideos` si reaparece y quita el audio con más de 30 días conservando los metadatos. Requieren los secrets `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_DATABASE_URL` y `BACKUP_PASSPHRASE` en este repositorio. Comandos manuales: `pnpm backup:rtdb`, `pnpm backup:rtdb:verificar`, `pnpm limpiar:rtdb` (plan) y `pnpm limpiar:rtdb:ejecutar`.
 - **Regla de código**: ningún componente nuevo debe superar las 500 líneas (ver `AGENTS.md`).
 
 ### Cambios importantes
 
-- **2026-11-29**: eliminado por completo el nodo `sharedVideos` de Realtime Database (contiene vídeos en base64). Las notas de voz guardan en Firebase solo metadatos de texto; el audio vive en IndexedDB y se borra a los 30 días. Añadidas reglas `database.rules.json` que prohíben `sharedVideos` y cualquier base64 en las notas. Añadidos `firebase-admin`, `scripts/backup-rtdb.mjs`, `scripts/limpiar-rtdb.mjs` y los workflows `backup-rtdb.yml` y `limpieza-rtdb.yml`, inspirados en `facturasypresupuestosatm`.
+- **2026-11-29**: eliminado por completo el nodo `sharedVideos` de Realtime Database (contiene vídeos en base64). Añadidos `firebase-admin`, `scripts/backup-rtdb.mjs`, `scripts/limpiar-rtdb.mjs` y los workflows `backup-rtdb.yml` y `limpieza-rtdb.yml`, inspirados en `facturasypresupuestosatm`. Las notas de voz vuelven a guardar el audio en RTDB (con caducidad de 30 días por el workflow de limpieza); IndexedDB queda solo como respaldo si falla la subida. `database.rules.json` prohíbe `sharedVideos` y permite `dataUrl` en las notas (publicar las reglas).
 - **2026-11-18**: calcada la configuración de `Noticias`: Dependabot diario y escalonado (también para GitHub Actions), CI con pnpm, auto-merge tras CI y `update-node.yml` + `scripts/update-node-version.mjs` para actualizar Node.js a la última LTS con commit directo a `main`.
