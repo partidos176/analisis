@@ -1,5 +1,5 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
-import { getDatabase, ref, update, remove } from 'firebase-admin/database';
+import { getDatabase } from 'firebase-admin/database';
 
 const DIAS_RETENCION = 30;
 const RAMAS = ['matches', 'buzanada_matches'];
@@ -38,14 +38,14 @@ async function main() {
     console.log(ejecutar
       ? 'Borrando /sharedVideos…'
       : 'PLAN: si /sharedVideos existe, se borrará por completo.');
-    if (ejecutar) await remove(ref(db, 'sharedVideos'));
+    if (ejecutar) await db.ref('sharedVideos').remove();
 
     // 2. Audios con más de 30 días: quitar solo los campos base64, conservar metadatos.
     let notasRevisadas = 0;
     let notasALimpiar = 0;
     let bytes = 0;
     for (const rama of RAMAS) {
-      const snap = await ref(db, rama).once('value');
+      const snap = await db.ref(rama).once('value');
       const partidos = snap.val();
       if (!partidos || typeof partidos !== 'object') continue;
       for (const [matchId, partido] of Object.entries(partidos)) {
@@ -62,7 +62,7 @@ async function main() {
           if (ejecutar) {
             const borrado = {};
             for (const k of presentes) borrado[k] = null;
-            await update(ref(db, `${rama}/${matchId}/audios/${audioId}`), borrado);
+            await db.ref(`${rama}/${matchId}/audios/${audioId}`).update(borrado);
           }
         }
       }
