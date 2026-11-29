@@ -224,12 +224,43 @@ const totalesTabsDef = [
   { id: 'cadetes', label: 'CADETES' }
 ];
 
+// iOS/Safari no reproduce <audio> desde data: URLs. Los convertimos a blob: URLs
+// (mismo bytes, origen local) y liberamos el object URL al cambiar o desmontar.
+const useAudioSrc = (url) => {
+  const [src, setSrc] = React.useState(() => (typeof url === 'string' && url.startsWith('data:') ? null : (url || null)));
+  React.useEffect(() => {
+    if (!url || !String(url).startsWith('data:')) {
+      setSrc(url || null);
+      return undefined;
+    }
+    let objectUrl = null;
+    let cancelado = false;
+    fetch(url)
+      .then((r) => r.blob())
+      .then((blob) => {
+        if (cancelado) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSrc(objectUrl);
+      })
+      .catch((err) => {
+        console.warn('No se pudo preparar el audio para reproducirlo:', err);
+        if (!cancelado) setSrc(url);
+      });
+    return () => {
+      cancelado = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url]);
+  return src;
+};
+
 // Fila de una nota: número, play de audio, minuto ajustable (+/-) que lleva el
 // vídeo a ese punto, bloque de texto editable y acciones. Comparten NOTA VOZ y VÍDEOS.
 const NotaVozFila = ({ nota, numero, onBorrar, onSeek, onChangeTexto, onChangeMinuto }) => {
   const [texto, setTexto] = React.useState((nota && nota.texto) || '');
   const [sonando, setSonando] = React.useState(false);
   const audioRef = React.useRef(null);
+  const audioSrc = useAudioSrc(nota && nota.url);
   React.useEffect(() => { setTexto((nota && nota.texto) || ''); }, [nota && nota.id, nota && nota.texto]);
   if (!nota) return null;
   const guardar = () => { if (onChangeTexto) onChangeTexto(nota, texto); };
@@ -260,17 +291,18 @@ const NotaVozFila = ({ nota, numero, onBorrar, onSeek, onChangeTexto, onChangeMi
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', background: 'var(--bg-secondary)', padding: '0.8rem 1rem', borderRadius: '8px', flexWrap: 'wrap' }}>
       <span title={`Nota ${numero}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px', flex: '0 0 auto', borderRadius: '50%', background: '#eab308', color: '#0b1220', fontWeight: 900, fontSize: '0.85rem' }}>{numero}</span>
-      {nota.url && (
+      {audioSrc && (
         <>
           <button
             type="button"
             onClick={toggleAudio}
             title={sonando ? 'Parar nota de voz' : 'Oír nota de voz'}
+            aria-label={sonando ? 'Parar nota de voz' : 'Oír nota de voz'}
             style={{ background: sonando ? '#ef4444' : '#22c55e', color: '#fff', border: 'none', borderRadius: '4px', width: '28px', height: '28px', cursor: 'pointer', fontWeight: 900, fontSize: '0.8rem', lineHeight: '28px', padding: 0, flex: '0 0 auto' }}
           >
             {sonando ? '■' : '▶'}
           </button>
-          <audio ref={audioRef} src={nota.url} onPlay={() => setSonando(true)} onPause={() => setSonando(false)} onEnded={() => setSonando(false)} style={{ display: 'none' }} />
+          <audio ref={audioRef} src={audioSrc} onPlay={() => setSonando(true)} onPause={() => setSonando(false)} onEnded={() => setSonando(false)} style={{ display: 'none' }} />
         </>
       )}
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', flex: '0 0 auto' }}>
@@ -301,7 +333,7 @@ const NotaVozFila = ({ nota, numero, onBorrar, onSeek, onChangeTexto, onChangeMi
       )}
       {nota.url && (
         <button
-          onClick={() => { const link = document.createElement('a'); link.href = nota.url; const ext = String(nota.nombre || '').match(/\.[a-z0-9]+$/i); link.download = `nota-${numero}${ext ? ext[0] : ''}`; link.click(); }}
+          onClick={() => { const link = document.createElement('a'); link.href = audioSrc || nota.url; const ext = String(nota.nombre || '').match(/\.[a-z0-9]+$/i); link.download = `nota-${numero}${ext ? ext[0] : ''}`; link.click(); }}
           style={{ background: '#0ea5e9', color: '#fff', border: 'none', borderRadius: '4px', padding: '0.35rem 0.7rem', cursor: 'pointer', fontWeight: 700, fontSize: '0.7rem' }}
         >
           Descargar
@@ -877,11 +909,16 @@ export default function App() {
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
-      const mr = new MediaRecorder(stream);
+      // Safari/iOS graba audio/mp4; forzar webm produciría archivos ilegibles allí.
+      const mimeProbe = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+      const mimeType = mimeProbe.find((m) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m)) || '';
+      const mr = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       mediaRecorderRef.current = mr;
       mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data); };
       mr.onstop = async () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const mimeGrabacion = mr.mimeType || 'audio/webm';
+        const extEntrada = mimeGrabacion.includes('mp4') ? 'm4a' : 'webm';
+        const blob = new Blob(audioChunksRef.current, { type: mimeGrabacion });
         const ts = new Date().toISOString().replace(/[:.]/g, '-');
         const minGrab = Math.floor(timerSeconds / 60);
         const segGrab = Math.floor(timerSeconds % 60);
@@ -889,22 +926,23 @@ export default function App() {
         let finalBlob;
         let url;
         let nombre;
-        let tipo = 'audio/webm';
+        let tipo = mimeGrabacion;
         try {
           const ffmpeg = await loadFFmpeg();
           const inputData = new Uint8Array(await blob.arrayBuffer());
-          await ffmpeg.writeFile('audio_in.webm', inputData);
-          await ffmpeg.exec(['-i', 'audio_in.webm', '-c:a', 'libmp3lame', '-b:a', '192k', 'audio_out.mp3']);
+          const archivoEntrada = `audio_in.${extEntrada}`;
+          await ffmpeg.writeFile(archivoEntrada, inputData);
+          await ffmpeg.exec(['-i', archivoEntrada, '-c:a', 'libmp3lame', '-b:a', '192k', 'audio_out.mp3']);
           const out = await ffmpeg.readFile('audio_out.mp3');
           finalBlob = new Blob([out], { type: 'audio/mpeg' });
           url = URL.createObjectURL(finalBlob);
           nombre = `audio-${ts}.mp3`;
           tipo = 'audio/mpeg';
         } catch (e) {
-          console.warn('Conversión a mp3 falló, se guarda en webm', e);
+          console.warn(`Conversión a mp3 falló, se guarda en ${extEntrada}`, e);
           finalBlob = blob;
           url = URL.createObjectURL(blob);
-          nombre = `audio-${ts}.webm`;
+          nombre = `audio-${ts}.${extEntrada}`;
         }
         const idAud = 'a' + Date.now() + Math.floor(Math.random() * 1000000);
         setSubiendoAudio(true);

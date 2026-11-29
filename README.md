@@ -146,5 +146,6 @@ Publica `dist` y las reglas de `database.rules.json` (necesarias para que se gua
 
 ### Cambios importantes
 
+- **2026-11-29 (iPad)**: las notas de voz se convierten de `data:` URL a `blob:` URL antes de reproducirse, porque Safari/iOS no reproduce audio desde `data:` URLs. La grabación usa el tipo MIME soportado por `MediaRecorder` (`audio/mp4` en Safari) para que el audio siga siendo reproducible si falla la conversión a MP3.
 - **2026-11-29**: eliminado por completo el nodo `sharedVideos` de Realtime Database (contiene vídeos en base64). Añadidos `firebase-admin`, `scripts/backup-rtdb.mjs`, `scripts/limpiar-rtdb.mjs` y los workflows `backup-rtdb.yml` y `limpieza-rtdb.yml`, inspirados en `facturasypresupuestosatm`. Las notas de voz vuelven a guardar el audio en RTDB (con caducidad de 30 días por el workflow de limpieza); IndexedDB queda solo como respaldo si falla la subida. `database.rules.json` prohíbe `sharedVideos` y permite `dataUrl` en las notas (publicar las reglas).
 - **2026-11-18**: calcada la configuración de `Noticias`: Dependabot diario y escalonado (también para GitHub Actions), CI con pnpm, auto-merge tras CI y `update-node.yml` + `scripts/update-node-version.mjs` para actualizar Node.js a la última LTS con commit directo a `main`.
