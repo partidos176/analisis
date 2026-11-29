@@ -26,7 +26,6 @@ jobs:
       - name: Configurar pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 12.14.0
           run_install: false
 
       - name: Configurar Node.js
