@@ -521,6 +521,8 @@ export default function App() {
   const [onNeutroCount, setOnNeutroCount] = useState(0);
   const [offNeutroCount, setOffNeutroCount] = useState(0);
   const [perdidasCount, setPerdidasCount] = useState(0); const [transicionCount, setTransicionCount] = useState(0);
+  const [faltasPropiasCount, setFaltasPropiasCount] = useState(0);
+  const [faltasRivalCount, setFaltasRivalCount] = useState(0);
   const [fueraCount, setFueraCount] = useState(0);
   const [blocajeCount, setBlocajeCount] = useState(0);
   const [finalBocaCount, setFinalBocaCount] = useState(0);
@@ -1532,6 +1534,8 @@ export default function App() {
     setOffNeutroCount(Math.max(match.offNeutroCount ?? 0, logAcciones['OFF NEUTRO'] || 0, logAcciones['OFF PROPIO'] || 0));
     setPerdidasCount(Math.max(match.perdidasCount ?? 0, logAcciones['PÉRDIDAS'] || 0));
     setTransicionCount(Math.max(match.transicionCount ?? 0, logAcciones['TRANSICION'] || 0));
+    setFaltasPropiasCount(Math.max(match.faltasPropiasCount ?? 0, logAcciones['FALTAS PROPIAS'] || 0));
+    setFaltasRivalCount(Math.max(match.faltasRivalCount ?? 0, logAcciones['FALTAS RIVAL'] || 0));
     setFueraCount(match.fueraCount ?? 0);
     setBlocajeCount(match.blocajeCount ?? 0);
     setFinalBocaCount(match.finalBocaCount ?? 0);
@@ -1614,6 +1618,8 @@ export default function App() {
       offNeutroCount,
       perdidasCount,
       transicionCount,
+      faltasPropiasCount,
+      faltasRivalCount,
       fueraCount,
       blocajeCount,
       finalBocaCount,
@@ -1838,7 +1844,7 @@ export default function App() {
     if (!currentMatch) return;
     saveMatchData(currentMatch.id);
   }, [currentMatch, tiroDerechaCount, tiroAreaCount, rivalTiroDerechaCount, rivalTiroAreaCount, tiroIzquierdaCount, tiroFrontalCount, faltaDerechaCount, faltaIzquierdaCount, faltaFrontalCount, centroDerechaCount, centroIzquierdaCount, cornerIzquierdaCount, cornerDerechaCount, rivalTiroIzquierdaCount, rivalTiroFrontalCount, rivalFaltaDerechaCount, rivalFaltaIzquierdaCount, rivalFaltaFrontalCount, rivalCentroDerechaCount, rivalCentroIzquierdaCount, rivalCornerIzquierdaCount, rivalCornerDerechaCount, inicioPropioCount, inicioRivalCount, onRivalCount, offRivalCount, onNeutroCount, offNeutroCount,       perdidasCount,
-      transicionCount,
+      transicionCount, faltasPropiasCount, faltasRivalCount,
       fueraCount,
       blocajeCount,
       finalBocaCount,
@@ -2134,6 +2140,8 @@ export default function App() {
       'OFF PROPIO': setOffNeutroCount,
     'PÉRDIDAS': setPerdidasCount,
     'TRANSICION': setTransicionCount,
+    'FALTAS PROPIAS': setFaltasPropiasCount,
+    'FALTAS RIVAL': setFaltasRivalCount,
       'TRANSICION': setTransicionCount,
       'OCASION': setOcasionCount,
       'FUERA': setFueraCount,
@@ -2194,6 +2202,8 @@ export default function App() {
     'OFF NEUTRO': setOffNeutroCount,
     'OFF PROPIO': setOffNeutroCount,
     'PÉRDIDAS': setPerdidasCount,
+    'FALTAS PROPIAS': setFaltasPropiasCount,
+    'FALTAS RIVAL': setFaltasRivalCount,
     'OCASION': setOcasionCount,
     'FUERA': setFueraCount,
     'BLOCAJE': setBlocajeCount,
@@ -2787,7 +2797,7 @@ export default function App() {
                               });
                             }} style={{ width: '100%', background: '#1e293b', color: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.1rem 0.2rem', fontWeight: 600, fontSize: '0.7rem', fontFamily: 'Inter, sans-serif', cursor: 'pointer' }}>
                               <option value="">Seleccionar acción...</option>
-                              {['ON PROPIO','OFF PROPIO','ON RIVAL','OFF RIVAL','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON NEUTRO','OFF NEUTRO','PÉRDIDAS','INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE'].map(a => (
+                              {['ON PROPIO','OFF PROPIO','ON RIVAL','OFF RIVAL','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON NEUTRO','OFF NEUTRO','PÉRDIDAS','FALTAS PROPIAS','FALTAS RIVAL','INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE'].map(a => (
                                 <option key={a} value={a}>{a}</option>
                               ))}
                             </select>
@@ -2867,7 +2877,7 @@ export default function App() {
                                 });
                               }} style={{ width: '100%', background: '#1e293b', color: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.1rem 0.2rem', fontWeight: 600, fontSize: '0.7rem', fontFamily: 'Inter, sans-serif', cursor: 'pointer' }}>
                                 <option value="">Seleccionar acción...</option>
-                                {['ON PROPIO','OFF PROPIO','ON RIVAL','OFF RIVAL','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON NEUTRO','OFF NEUTRO','PÉRDIDAS','INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE'].map(a => (
+                                {['ON PROPIO','OFF PROPIO','ON RIVAL','OFF RIVAL','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON NEUTRO','OFF NEUTRO','PÉRDIDAS','FALTAS PROPIAS','FALTAS RIVAL','INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE'].map(a => (
                                   <option key={a} value={a}>{a}</option>
                                 ))}
                               </select>
@@ -7011,6 +7021,47 @@ const minutosPorJornada = [];
                           {onRivalCount}
                         </span>
                       </button>
+                      <button
+                        onClick={() => {
+                          if (logAction('FALTAS PROPIAS')) {
+                            setFaltasPropiasCount(faltasPropiasCount + 1);
+                          }
+                        }}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          background: '#dc2626',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.7rem',
+                          padding: '1rem',
+                          borderRadius: '50%',
+                          width: '75px',
+                          height: '75px',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          gap: '0.2rem',
+                          cursor: 'pointer',
+                          border: 'none'
+                        }}
+                      >
+                        <span>FALTAS</span>
+                        <span>PROPIAS</span>
+                        <span style={{
+                          background: '#ffffff',
+                          color: '#dc2626',
+                          fontWeight: 900,
+                          fontSize: '0.8rem',
+                          padding: '0.1rem 0.4rem',
+                          borderRadius: '8px',
+                          minWidth: '20px',
+                          textAlign: 'center'
+                        }}>
+                          {faltasPropiasCount}
+                        </span>
+                      </button>
 <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
           <button
             onClick={() => {
@@ -7170,6 +7221,47 @@ const minutosPorJornada = [];
                           textAlign: 'center'
                         }}>
                           {offRivalCount}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (logAction('FALTAS RIVAL')) {
+                            setFaltasRivalCount(faltasRivalCount + 1);
+                          }
+                        }}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          background: '#dc2626',
+                          color: '#ffffff',
+                          fontWeight: 900,
+                          fontSize: '0.7rem',
+                          padding: '1rem',
+                          borderRadius: '50%',
+                          width: '75px',
+                          height: '75px',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                          gap: '0.2rem',
+                          cursor: 'pointer',
+                          border: 'none'
+                        }}
+                      >
+                        <span>FALTAS</span>
+                        <span>RIVAL</span>
+                        <span style={{
+                          background: '#ffffff',
+                          color: '#dc2626',
+                          fontWeight: 900,
+                          fontSize: '0.8rem',
+                          padding: '0.1rem 0.4rem',
+                          borderRadius: '8px',
+                          minWidth: '20px',
+                          textAlign: 'center'
+                        }}>
+                          {faltasRivalCount}
                         </span>
                       </button>
                       <button
@@ -7378,7 +7470,7 @@ const minutosPorJornada = [];
                       >
                         {(entry.type === 'finalizacion'
                           ? ['OCASION','FUERA','BLOCAJE','FINAL+BLOCA','FINAL+DESP','FINAL+FUERA','DESPEJE DEFENSA','DESPEJE PORTERO','SAQUE DE ESQUINA','GOL','GOL RIVAL','PENAL + FUERA','PENAL + GOL','PENAL + GOL RIVAL','INFRACCION']
-                          : ['INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE','FIN','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON RIVAL','ON NEUTRO','ON PROPIO','OFF RIVAL','OFF NEUTRO','OFF PROPIO','PÉRDIDAS','VARIOS']
+                          : ['INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE','FIN','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON RIVAL','ON NEUTRO','ON PROPIO','OFF RIVAL','OFF NEUTRO','OFF PROPIO','PÉRDIDAS','FALTAS PROPIAS','FALTAS RIVAL','VARIOS']
                         ).map((op) => (
                           <option key={op} value={op} style={{ background: '#1e293b', color: '#ffffff' }}>{op}</option>
                         ))}
