@@ -4379,7 +4379,8 @@ export default function App() {
                     });
                     contarAccionGoles(golesList, actionLog);
                     const rivalGoalsWhilePlaying = {};
-                    names.forEach(n => { rivalGoalsWhilePlaying[n] = 0; });
+                    const porteriasACero = {};
+                    names.forEach(n => { rivalGoalsWhilePlaying[n] = 0; porteriasACero[n] = 0; });
                     const contarRivalGoals = (m, subs) => {
                       if (!m) return;
                       const pl = Array.isArray(m.players) ? m.players : (m.players ? Object.values(m.players) : []);
@@ -4405,9 +4406,12 @@ export default function App() {
                         }
                         if (entry === null) return;
                         const fin = exit === null ? matchEnd : exit;
+                        let encajadosEnPartido = 0;
                         rgl.forEach(g => {
-                          if (g && g.minuto >= entry && g.minuto <= fin) rivalGoalsWhilePlaying[n] += 1;
+                          if (g && g.minuto >= entry && g.minuto <= fin) encajadosEnPartido += 1;
                         });
+                        rivalGoalsWhilePlaying[n] += encajadosEnPartido;
+                        if (encajadosEnPartido === 0) porteriasACero[n] += 1;
                       });
                     };
                     matches.forEach(m => {
@@ -4423,6 +4427,8 @@ const minutosPorJornada = [];
       minutosPorJornada.push({ name: `J${m.matchday || '?'} — ${m.homeTeam || '?'} vs ${m.awayTeam || '?'}`, minutos: mMin.minutos[jugadorSeleccionado] || 0, titular: mMin.titular[jugadorSeleccionado], suplente: mMin.suplente[jugadorSeleccionado] });
     }
   });
+                    const posicionEfectiva = (posicionJugador[jugadorSeleccionado] ?? jugadoresData[jugadorSeleccionado]?.pos1 ?? '').toUpperCase();
+                    const esPortero = posicionEfectiva.includes('PORTERO');
                     return (
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%', marginBottom: '0.5rem' }}>
@@ -4600,7 +4606,9 @@ const minutosPorJornada = [];
                     <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
                     {jugadorSeleccionado && (
                       <span style={{ color: '#e044a7', fontWeight: 800, fontSize: '1.1rem', fontFamily: 'var(--font-mono)' }}>
-                        ASISTENCIAS: {asistPerPlayer[jugadorSeleccionado] || 0}
+                        {esPortero
+                          ? `PORTERÍAS A CERO: ${porteriasACero[jugadorSeleccionado] || 0}`
+                          : `ASISTENCIAS: ${asistPerPlayer[jugadorSeleccionado] || 0}`}
                       </span>
                     )}
                     {jugadorSeleccionado && jugadorSeleccionado !== 'EMILIANO' && jugadorSeleccionado !== 'HECTOR' && jugadorSeleccionado !== 'L. RAMIREZ' && (

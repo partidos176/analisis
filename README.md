@@ -36,6 +36,8 @@ La pestaña `PERIODO/ACCIÓN` muestra, en cada tabla (acciones propias y rivales
 
 La pestaña `TOTAL JUGADO` permite descargar su tabla como imagen JPG (botón `↓`); la imagen se exporta con fondo blanco para coincidir con el fondo de la página.
 
+En la pestaña `DATOS JUGADOR`, si el jugador seleccionado tiene posición de portero (la posición se puede cambiar con el desplegable), la línea `ASISTENCIAS` se sustituye por `PORTERÍAS A CERO`, que cuenta los partidos jugados sin encajar gol mientras estuvo en el campo.
+
 ### OFF LIVE
 - Timeline de acciones con filas editables y periodos (1ª parte, 2ª parte, prórroga).
 - Saltos al segundo exacto del vídeo al seleccionar una jugada.
