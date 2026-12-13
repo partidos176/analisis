@@ -751,6 +751,32 @@ app.post('/api/recurso', express.raw({ type: '*/*', limit: '400mb' }), (req, res
   }
 });
 
+// Cierre controlado desde la hoja Montaje: borra el vídeo fuente cacheado y
+// las animaciones (.webm/.mp4) del servidor. Las imágenes (.jpg/.png) se
+// conservan porque no son animaciones y pueden servir en otro montaje.
+app.post('/api/cerrar', (req, res) => {
+  let videoBorrado = false;
+  try { fs.unlinkSync(path.join(videoCacheDir, 'cached.mp4')); videoBorrado = true; }
+  catch (e) { if (e.code !== 'ENOENT') console.warn('[Cerrar] no se pudo borrar cached.mp4:', e.message); }
+  try { fs.unlinkSync(metaPath); }
+  catch (e) { if (e.code !== 'ENOENT') console.warn('[Cerrar] no se pudo borrar meta.json:', e.message); }
+  cachedVideoPath = null;
+  cachedVideoName = null;
+  cachedVideoSize = 0;
+
+  let animaciones = 0;
+  try {
+    for (const f of fs.readdirSync(RECURSOS_DIR)) {
+      if (!/\.(webm|mp4)$/i.test(f)) continue;
+      try { fs.unlinkSync(path.join(RECURSOS_DIR, f)); animaciones++; }
+      catch (e) { console.warn('[Cerrar] no se pudo borrar ' + f + ':', e.message); }
+    }
+  } catch (e) { console.warn('[Cerrar] no se pudo leer recursos:', e.message); }
+
+  console.log('[Cerrar] vídeo cacheado: ' + (videoBorrado ? 'borrado' : 'no había') + '; animaciones borradas: ' + animaciones);
+  res.json({ ok: true, video: videoBorrado, animaciones });
+});
+
 app.get('/api/estado', (req, res) => {
   let recursos = 0;
   try { recursos = fs.readdirSync(RECURSOS_DIR).length; } catch (_) {}
