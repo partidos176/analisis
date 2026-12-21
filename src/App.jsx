@@ -350,6 +350,62 @@ const NotaVozFila = ({ nota, numero, onBorrar, onSeek, onChangeTexto, onChangeMi
   );
 };
 
+// Editor inline mm:ss de los contadores de tiempo (PANTALLA/ACCIONES).
+const EditorTiempo = ({ minutos, segundos, color = '#38bdf8', onGuardar, onCancelar, style }) => {
+  const [min, setMin] = useState(String(minutos));
+  const [sec, setSec] = useState(String(segundos));
+  const guardar = () => {
+    const m = Math.max(0, parseInt(min, 10) || 0);
+    const s = Math.max(0, Math.min(59, parseInt(sec, 10) || 0));
+    onGuardar(m * 60 + s);
+  };
+  const alPulsarTecla = (e) => {
+    if (e.key === 'Enter') guardar();
+    else if (e.key === 'Escape') onCancelar();
+  };
+  const estiloInput = {
+    width: '40px',
+    background: 'var(--bg-primary)',
+    border: `1px solid ${color}`,
+    borderRadius: '6px',
+    color,
+    fontWeight: 900,
+    fontFamily: 'var(--font-mono)',
+    fontSize: '1.4rem',
+    textAlign: 'center',
+    padding: '0.2rem'
+  };
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', background: 'var(--bg-secondary)', padding: '0.5rem 1.2rem', borderRadius: 'var(--radius-full)', ...style }}>
+      <input
+        type="number"
+        min="0"
+        max="120"
+        value={min}
+        placeholder="0"
+        autoFocus
+        onChange={(e) => setMin(e.target.value)}
+        onKeyDown={alPulsarTecla}
+        style={estiloInput}
+        className="no-spinner"
+      />
+      <span style={{ color, fontWeight: 900, fontSize: '1.4rem', fontFamily: 'var(--font-mono)' }}>:</span>
+      <input
+        type="number"
+        min="0"
+        max="59"
+        value={sec}
+        placeholder="0"
+        onChange={(e) => setSec(e.target.value)}
+        onKeyDown={alPulsarTecla}
+        onBlur={guardar}
+        style={estiloInput}
+        className="no-spinner"
+      />
+    </div>
+  );
+};
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -750,8 +806,9 @@ export default function App() {
   const [igualarAviso, setIgualarAviso] = useState(false);
   const [fin2Aviso, setFin2Aviso] = useState(false);
   const [editingTimer, setEditingTimer] = useState(false);
-  const [timerEditMin, setTimerEditMin] = useState('');
-  const [timerEditSec, setTimerEditSec] = useState('');
+  const [editingContador, setEditingContador] = useState(false);
+  // Hoja a la que volver al terminar en FINALIZACIONES (PANTALLA o ACCIONES).
+  const hojaOrigenFinalizacionesRef = useRef('acciones');
   const [posesionMatchIds, setPosesionMatchIds] = useState([]);
   const [posesionDropdownOpen, setPosesionDropdownOpen] = useState(false);
   const [hiddenLines, setHiddenLines] = useState({});
@@ -798,6 +855,9 @@ export default function App() {
   const [tomadatosVideoPos, setTomadatosVideoPos] = useState({ x: 24, y: 96 });
   const [timerSpeedMultiplier, setTimerSpeedMultiplier] = useState(1);
   const tomadatosVideoEstadoRef = useRef({ url: null, time: 0, playing: false, rate: 1 });
+  // Estado del vídeo/contadores al salir de PANTALLA para reanudarlos al volver.
+  const videoEraReproduciendoRef = useRef(false);
+  const autoPausaPorHojaRef = useRef(false);
   const suprimirClickVideoRef = useRef(false);
   const videoClockMainRef = useRef(null);
   const videoClockPartRef = useRef(null);
@@ -2249,8 +2309,9 @@ export default function App() {
 
   const logAction = (name, type = 'accion') => {
     const isTimerButton = isPeriodMarker(name);
-    // En la hoja PANTALLA se puede taguear con PAUSE activo (tiempo congelado).
-    if (!timerRunning && !isTimerButton && !(activeTab === 'tomadatos' && timersPausados)) {
+    // Se puede taguear con PAUSE activo (tiempo congelado), también al
+    // completar una acción en FINALIZACIONES con el reloj pausado.
+    if (!timerRunning && !isTimerButton && !timersPausados) {
       setContadorWarning(true);
       setTimeout(() => setContadorWarning(false), 2500);
       return false;
@@ -2261,6 +2322,17 @@ export default function App() {
     setActionLog(prev => [{ name, time: formatTime(timerSeconds), type }, ...prev]);
     return true;
   };
+
+  // Cambia de hoja recordando desde cuál se abre FINALIZACIONES, para volver
+  // a ella al taguear el resultado (por ejemplo desde PANTALLA).
+  const cambiarHoja = (destino) => {
+    if (destino === 'finalizaciones' && activeTab !== 'finalizaciones') {
+      hojaOrigenFinalizacionesRef.current = activeTab === 'tomadatos' ? 'tomadatos' : 'acciones';
+    }
+    setActiveTab(destino);
+  };
+
+  const volverDeFinalizaciones = () => setActiveTab(hojaOrigenFinalizacionesRef.current);
 
   const decrementCounter = (name) => {
     const map = {
@@ -2386,6 +2458,15 @@ export default function App() {
     setPenalCount(penalTotal);
   };
 
+  // Arranca el vídeo de PANTALLA si está cargado (lo usan INICIO de parte).
+  const reproducirVideoPantalla = () => {
+    const v = tomadatosVideoRef.current;
+    if (!v) return;
+    if (v.ended) { try { v.currentTime = 0; } catch (_) {} }
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {});
+  };
+
   const handlePrimeraParte = () => {
     setPeriodo('1ª PARTE');
     setTimerSeconds(0);
@@ -2399,6 +2480,7 @@ export default function App() {
     setTimersPausados(false);
     videoClockMainRef.current = null;
     videoClockPartRef.current = null;
+    reproducirVideoPantalla();
     logAction('1ª PARTE');
   };
 
@@ -2413,6 +2495,7 @@ export default function App() {
     setContadorParteRunning(true);
     setTimersPausados(false);
     videoClockPartRef.current = null;
+    reproducirVideoPantalla();
     logAction('2ª PARTE');
   };
 
@@ -2448,42 +2531,112 @@ export default function App() {
     setTimersPausados(false);
   };
 
+  // Guarda un tiempo editado a mano y reancla los relojes (también el del
+  // vídeo) para que la reproducción no sobrescriba el valor.
+  const guardarTimerEditado = (total) => {
+    setTimerSeconds(total);
+    timerBaseRef.current = total;
+    timerStartMsRef.current = Date.now();
+    const v = tomadatosVideoRef.current;
+    videoClockMainRef.current = v ? { videoStart: v.currentTime, timerStart: total } : null;
+    setEditingTimer(false);
+  };
+
+  const guardarContadorEditado = (total) => {
+    setContadorParteSeconds(total);
+    contadorBaseRef.current = total;
+    contadorStartMsRef.current = Date.now();
+    const v = tomadatosVideoRef.current;
+    videoClockPartRef.current = v ? { videoStart: v.currentTime, timerStart: total } : null;
+    setEditingContador(false);
+  };
+
+  // El reloj del partido sigue al vídeo cuando estamos en PANTALLA (aunque
+  // esté en pausa, como siempre) o cuando el vídeo sigue reproduciéndose en
+  // segundo plano en otra hoja. Si está parado fuera de PANTALLA, manda el
+  // reloj de pared de siempre.
+  const videoControlaReloj = () => {
+    const v = tomadatosVideoRef.current;
+    if (!v) return false;
+    return activeTab === 'tomadatos' || !v.paused;
+  };
+
+  // Detiene los contadores guardando su estado (PAUSE o salida de PANTALLA).
+  const pausarTimers = () => {
+    const now = Date.now();
+    // Con vídeo en PANTALLA el contador lo marca el vídeo: no se recalcula
+    // desde el reloj para no descuadrarlo.
+    if (timerRunning && !tomadatosVideoRef.current) {
+      const elapsed = Math.floor((now - timerStartMsRef.current) / 1000) * timerSpeedMultiplier;
+      setTimerSeconds(timerBaseRef.current + elapsed);
+    }
+    if (contadorParteRunning && !tomadatosVideoRef.current) {
+      const elapsed = Math.floor((now - contadorStartMsRef.current) / 1000) * timerSpeedMultiplier;
+      setContadorParteSeconds(contadorBaseRef.current + elapsed);
+    }
+    timersPrevRef.current = { timer: timerRunning, contador: contadorParteRunning };
+    setTimerRunning(false);
+    setContadorParteRunning(false);
+    setTimersPausados(true);
+  };
+
+  // Reanuda los contadores desde donde se pausaron.
+  const reanudarTimers = () => {
+    const { timer, contador } = timersPrevRef.current;
+    // Reanudar: anclar al reloj real
+    timerBaseRef.current = timerSeconds;
+    timerStartMsRef.current = Date.now();
+    contadorBaseRef.current = contadorParteSeconds;
+    contadorStartMsRef.current = Date.now();
+    setTimerRunning(timer || contador ? timer : true);
+    setContadorParteRunning(timer || contador ? contador : true);
+    setTimersPausados(false);
+  };
+
   const togglePauseTimers = () => {
+    // Un toque manual del usuario anula la pausa automática por cambio de hoja.
+    autoPausaPorHojaRef.current = false;
     if (timersPausados) {
-      const { timer, contador } = timersPrevRef.current;
-      // Reanudar: anclar al reloj real
-      timerBaseRef.current = timerSeconds;
-      timerStartMsRef.current = Date.now();
-      contadorBaseRef.current = contadorParteSeconds;
-      contadorStartMsRef.current = Date.now();
-      setTimerRunning(timer || contador ? timer : true);
-      setContadorParteRunning(timer || contador ? contador : true);
-      setTimersPausados(false);
-      if (activeTab === 'tomadatos' && tomadatosVideoRef.current) {
+      reanudarTimers();
+      if (tomadatosVideoRef.current) {
         const p = tomadatosVideoRef.current.play();
         if (p && p.catch) p.catch(() => {});
       }
     } else {
-      const now = Date.now();
-      // Con vídeo en PANTALLA el contador lo marca el vídeo: no se recalcula
-      // desde el reloj para no descuadrarlo.
-      if (timerRunning && !tomadatosVideoRef.current) {
-        const elapsed = Math.floor((now - timerStartMsRef.current) / 1000) * timerSpeedMultiplier;
-        setTimerSeconds(timerBaseRef.current + elapsed);
-      }
-      if (contadorParteRunning && !tomadatosVideoRef.current) {
-        const elapsed = Math.floor((now - contadorStartMsRef.current) / 1000) * timerSpeedMultiplier;
-        setContadorParteSeconds(contadorBaseRef.current + elapsed);
-      }
-      timersPrevRef.current = { timer: timerRunning, contador: contadorParteRunning };
-      setTimerRunning(false);
-      setContadorParteRunning(false);
-      setTimersPausados(true);
-      if (activeTab === 'tomadatos' && tomadatosVideoRef.current) {
+      pausarTimers();
+      // Pausa manual: no reanudar el vídeo automáticamente al volver a PANTALLA.
+      videoEraReproduciendoRef.current = false;
+      if (tomadatosVideoRef.current) {
         tomadatosVideoRef.current.pause();
       }
     }
   };
+
+  // Al salir de PANTALLA se pausan el vídeo y los contadores; al volver se
+  // reanudan en el mismo instante (solo lo que seguía en marcha).
+  const hojaAnteriorRef = useRef(activeTab);
+  useEffect(() => {
+    const anterior = hojaAnteriorRef.current;
+    hojaAnteriorRef.current = activeTab;
+    if (anterior === activeTab) return;
+    const v = tomadatosVideoRef.current;
+    if (anterior === 'tomadatos' && activeTab !== 'tomadatos') {
+      videoEraReproduciendoRef.current = !!(v && !v.paused);
+      if (v && !v.paused) v.pause();
+      autoPausaPorHojaRef.current = !timersPausados && (timerRunning || contadorParteRunning);
+      if (autoPausaPorHojaRef.current) pausarTimers();
+    } else if (anterior !== 'tomadatos' && activeTab === 'tomadatos') {
+      if (autoPausaPorHojaRef.current) {
+        autoPausaPorHojaRef.current = false;
+        if (timersPausados) reanudarTimers();
+      }
+      if (videoEraReproduciendoRef.current) {
+        videoEraReproduciendoRef.current = false;
+        const p = v && v.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -2493,31 +2646,31 @@ export default function App() {
     timerStartMsRef.current = Date.now();
     const interval = setInterval(() => {
       // Con vídeo en PANTALLA manda el vídeo (onTimeUpdate); x2/x3 multiplican.
-      if (tomadatosVideoRef.current) return;
+      if (videoControlaReloj()) return;
       const elapsed = Math.floor((Date.now() - timerStartMsRef.current) / 1000) * timerSpeedMultiplier;
       setTimerSeconds(timerBaseRef.current + elapsed);
     }, 1000 / timerSpeedMultiplier);
     return () => clearInterval(interval);
-  }, [timerRunning, timerSpeedMultiplier]);
+  }, [timerRunning, timerSpeedMultiplier, activeTab]);
 
   useEffect(() => {
     if (!contadorParteRunning) return;
     contadorBaseRef.current = contadorParteSeconds;
     contadorStartMsRef.current = Date.now();
     const interval = setInterval(() => {
-      if (tomadatosVideoRef.current) return;
+      if (videoControlaReloj()) return;
       const elapsed = Math.floor((Date.now() - contadorStartMsRef.current) / 1000) * timerSpeedMultiplier;
       setContadorParteSeconds(contadorBaseRef.current + elapsed);
     }, 1000 / timerSpeedMultiplier);
     return () => clearInterval(interval);
-  }, [contadorParteRunning, timerSpeedMultiplier]);
+  }, [contadorParteRunning, timerSpeedMultiplier, activeTab]);
 
   // Al volver a la pestaña (o a la ventana), recalcular al instante para
   // compensar los ticks que el navegador haya pausado en segundo plano.
   useEffect(() => {
     const recalc = () => {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
-      if (tomadatosVideoRef.current) return;
+      if (videoControlaReloj()) return;
       const now = Date.now();
       if (timerRunning) {
         const elapsed = Math.floor((now - timerStartMsRef.current) / 1000) * timerSpeedMultiplier;
@@ -2542,10 +2695,11 @@ export default function App() {
       window.removeEventListener('focus', recalc);
       window.removeEventListener('pageshow', recalc);
     };
-  }, [timerRunning, contadorParteRunning]);
+  }, [timerRunning, contadorParteRunning, activeTab]);
 
-  // Conserva el instante, la velocidad y el estado del vídeo de PANTALLA al
-  // cambiar de hoja (se desmonta al salir y vuelve a montarse al entrar).
+  // Conserva el instante, la velocidad y el estado del vídeo de PANTALLA si el
+  // reproductor se desmonta (p. ej. al salir del partido) y se vuelve a montar.
+  // Cambiar de hoja ya no lo desmonta: el vídeo sigue reproduciéndose.
   useEffect(() => {
     const v = tomadatosVideoRef.current;
     if (!v) return;
@@ -2564,7 +2718,7 @@ export default function App() {
       estado.playing = !v.paused;
       estado.rate = v.playbackRate || 1;
     };
-  }, [activeTab === 'tomadatos', tomadatosVideoVisible, videoUrl]);
+  }, [videoUrl]);
 
   const handleLogout = async () => {
     try {
@@ -5882,7 +6036,7 @@ const minutosPorJornada = [];
                 className={`tab-btn${activeTab === tab.id ? ' active' : ''}`}
                 onClick={() => {
                   if (tab.id === 'posesion') setPosesionMatchIds(currentMatch?.id ? [currentMatch.id] : []);
-                  setActiveTab(tab.id);
+                  cambiarHoja(tab.id);
                 }}
               >
                 {tab.label}
@@ -6018,69 +6172,15 @@ const minutosPorJornada = [];
               {(activeTab === 'acciones' || activeTab === 'tomadatos') && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                   {editingTimer ? (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', background: 'var(--bg-secondary)', padding: '0.5rem 1.2rem', borderRadius: 'var(--radius-full)' }}>
-                      <input
-                        type="number"
-                        min="0"
-                        max="120"
-                        value={timerEditMin}
-                        onChange={(e) => setTimerEditMin(e.target.value)}
-                        placeholder="0"
-                        autoFocus
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            const m = Math.max(0, parseInt(timerEditMin) || 0);
-                            const s = Math.max(0, Math.min(59, parseInt(timerEditSec) || 0));
-                            const __et = m * 60 + s;
-                            setTimerSeconds(__et);
-                            if (timerRunning) { timerBaseRef.current = __et; timerStartMsRef.current = Date.now(); }
-                            setEditingTimer(false);
-                          } else if (e.key === 'Escape') {
-                            setEditingTimer(false);
-                          }
-                        }}
-                        style={{ width: '40px', background: 'var(--bg-primary)', border: '1px solid #38bdf8', borderRadius: '6px', color: '#38bdf8', fontWeight: 900, fontFamily: 'var(--font-mono)', fontSize: '1.4rem', textAlign: 'center', padding: '0.2rem' }}
-                        className="no-spinner"
-                      />
-                      <span style={{ color: '#38bdf8', fontWeight: 900, fontSize: '1.4rem', fontFamily: 'var(--font-mono)' }}>:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        max="59"
-                        value={timerEditSec}
-                        onChange={(e) => setTimerEditSec(e.target.value)}
-                        placeholder="0"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            const m = Math.max(0, parseInt(timerEditMin) || 0);
-                            const s = Math.max(0, Math.min(59, parseInt(timerEditSec) || 0));
-                            const __et = m * 60 + s;
-                            setTimerSeconds(__et);
-                            if (timerRunning) { timerBaseRef.current = __et; timerStartMsRef.current = Date.now(); }
-                            setEditingTimer(false);
-                          } else if (e.key === 'Escape') {
-                            setEditingTimer(false);
-                          }
-                        }}
-                        onBlur={() => {
-                          const m = Math.max(0, parseInt(timerEditMin) || 0);
-                          const s = Math.max(0, Math.min(59, parseInt(timerEditSec) || 0));
-                          const __et = m * 60 + s;
-                          setTimerSeconds(__et);
-                          if (timerRunning) { timerBaseRef.current = __et; timerStartMsRef.current = Date.now(); }
-                          setEditingTimer(false);
-                        }}
-                        style={{ width: '40px', background: 'var(--bg-primary)', border: '1px solid #38bdf8', borderRadius: '6px', color: '#38bdf8', fontWeight: 900, fontFamily: 'var(--font-mono)', fontSize: '1.4rem', textAlign: 'center', padding: '0.2rem' }}
-                        className="no-spinner"
-                      />
-                    </div>
+                    <EditorTiempo
+                      minutos={Math.floor(timerSeconds / 60)}
+                      segundos={timerSeconds % 60}
+                      onGuardar={guardarTimerEditado}
+                      onCancelar={() => setEditingTimer(false)}
+                    />
                   ) : (
                     <span
-                      onClick={() => {
-                        setTimerEditMin(String(Math.floor(timerSeconds / 60)));
-                        setTimerEditSec(String(timerSeconds % 60));
-                        setEditingTimer(true);
-                      }}
+                      onClick={() => setEditingTimer(true)}
                       style={{ fontFamily: 'var(--font-mono)', fontWeight: 900, fontSize: '1.8rem', color: '#38bdf8', background: 'var(--bg-secondary)', padding: '0.5rem 1.2rem', borderRadius: 'var(--radius-full)', textAlign: 'center', cursor: 'pointer' }}
                       title="Clic para editar el tiempo manualmente"
                     >
@@ -6163,27 +6263,40 @@ const minutosPorJornada = [];
         >
           FIN 2ª PARTE
         </button>
-                    <div
-                      title="Contador de parte (independiente)"
-                      style={{
-                        background: '#0f172a',
-                        color: '#22c55e',
-                        fontFamily: 'var(--font-mono)',
-                        fontWeight: 900,
-                        fontSize: '0.95rem',
-                        padding: '0.3rem 0.8rem',
-                        borderRadius: 'var(--radius-full)',
-                        minWidth: '80px',
-                        textAlign: 'center',
-                        flex: 1,
-                        border: '1px solid #334155',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center'
-                      }}
-                    >
-                      {formatTime(contadorParteSeconds)}
-                    </div>
+                    {editingContador ? (
+                      <EditorTiempo
+                        minutos={Math.floor(contadorParteSeconds / 60)}
+                        segundos={contadorParteSeconds % 60}
+                        color="#22c55e"
+                        onGuardar={guardarContadorEditado}
+                        onCancelar={() => setEditingContador(false)}
+                        style={{ flex: 1, padding: '0.1rem 0.5rem', minWidth: '80px', border: '1px solid #334155', background: '#0f172a' }}
+                      />
+                    ) : (
+                      <div
+                        onClick={() => setEditingContador(true)}
+                        title="Contador de parte (independiente) — clic para editar"
+                        style={{
+                          background: '#0f172a',
+                          color: '#22c55e',
+                          fontFamily: 'var(--font-mono)',
+                          fontWeight: 900,
+                          fontSize: '0.95rem',
+                          padding: '0.3rem 0.8rem',
+                          borderRadius: 'var(--radius-full)',
+                          minWidth: '80px',
+                          textAlign: 'center',
+                          flex: 1,
+                          border: '1px solid #334155',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {formatTime(contadorParteSeconds)}
+                      </div>
+                    )}
                   </div>
                   {fin2Aviso && (
                     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -6213,6 +6326,77 @@ const minutosPorJornada = [];
               )}
             </div>
 
+            {/* Vídeo flotante de PANTALLA: se mueve arrastrando la barra
+                superior o el propio vídeo, y se redimensiona desde la
+                esquina inferior derecha. Se mantiene montado al cambiar de
+                hoja (solo se oculta) para que siga reproduciéndose. */}
+            {videoUrl && (
+              <div
+                style={{
+                  position: 'fixed',
+                  top: `${tomadatosVideoPos.y}px`,
+                  left: `${tomadatosVideoPos.x}px`,
+                  zIndex: 1500,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  background: 'var(--bg-card)',
+                  border: '1px solid #38bdf8',
+                  borderRadius: '14px',
+                  padding: '6px',
+                  boxShadow: '0 14px 36px rgba(0,0,0,0.75)',
+                  visibility: activeTab === 'tomadatos' && tomadatosVideoVisible ? 'visible' : 'hidden',
+                  pointerEvents: activeTab === 'tomadatos' && tomadatosVideoVisible ? 'auto' : 'none'
+                }}
+              >
+                <div
+                  onPointerDown={(e) => iniciarMovimientoVideoTomadatos(e, false)}
+                  title="Arrastra para mover el vídeo por la pantalla"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', padding: '0.2rem 0.4rem 0.5rem', cursor: 'grab', touchAction: 'none' }}
+                >
+                  <span style={{ color: '#38bdf8', fontWeight: 800, fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    ⠿ VÍDEO · ARRASTRA PARA MOVER
+                  </span>
+                  <button
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setTomadatosVideoVisible(false)}
+                    style={{ background: '#64748b', color: '#ffffff', fontWeight: 800, fontSize: '0.65rem', padding: '0.25rem 0.55rem', borderRadius: 'var(--radius-full)', cursor: 'pointer' }}
+                  >
+                    OCULTAR
+                  </button>
+                </div>
+                <div style={{ position: 'relative', width: `${tomadatosVideoAncho}px`, maxWidth: '100%', padding: '0 8px 8px 0' }}>
+                  <video
+                    ref={tomadatosVideoRef}
+                    src={videoUrl}
+                    controls
+                    onTimeUpdate={(e) => sincronizarRelojVideo(e.currentTarget)}
+                    onPlay={(e) => reiniciarRelojVideo(e.currentTarget)}
+                    onSeeked={(e) => reiniciarRelojVideo(e.currentTarget)}
+                    onPointerDown={(e) => iniciarMovimientoVideoTomadatos(e, true)}
+                    onClickCapture={(e) => {
+                      if (suprimirClickVideoRef.current) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        suprimirClickVideoRef.current = false;
+                        return;
+                      }
+                      const r = e.currentTarget.getBoundingClientRect();
+                      if (e.clientY < r.bottom - 48) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    }}
+                    style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '12px', background: '#000000', cursor: 'grab' }}
+                  />
+                  <div
+                    onPointerDown={iniciarResizeVideoTomadatos}
+                    title="Arrastra para agrandar o reducir el vídeo"
+                    style={{ position: 'absolute', right: 0, bottom: 0, width: '18px', height: '18px', background: '#38bdf8', border: '2px solid #0f172a', borderRadius: '4px', cursor: 'nwse-resize', touchAction: 'none', boxShadow: '0 0 8px rgba(0,0,0,0.7)' }}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Hoja en blanco para construir */}
             {(activeTab === 'acciones' || activeTab === 'tomadatos') && (
 <div style={{
@@ -6227,73 +6411,6 @@ const minutosPorJornada = [];
                   overflow: 'visible',
                   position: 'relative'
                 }}>
-                {/* Vídeo flotante de PANTALLA: se mueve arrastrando la barra
-                    superior o el propio vídeo, y se redimensiona desde la
-                    esquina inferior derecha. */}
-                {activeTab === 'tomadatos' && videoUrl && tomadatosVideoVisible && (
-                  <div
-                    style={{
-                      position: 'fixed',
-                      top: `${tomadatosVideoPos.y}px`,
-                      left: `${tomadatosVideoPos.x}px`,
-                      zIndex: 1500,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      background: 'var(--bg-card)',
-                      border: '1px solid #38bdf8',
-                      borderRadius: '14px',
-                      padding: '6px',
-                      boxShadow: '0 14px 36px rgba(0,0,0,0.75)'
-                    }}
-                  >
-                    <div
-                      onPointerDown={(e) => iniciarMovimientoVideoTomadatos(e, false)}
-                      title="Arrastra para mover el vídeo por la pantalla"
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', padding: '0.2rem 0.4rem 0.5rem', cursor: 'grab', touchAction: 'none' }}
-                    >
-                      <span style={{ color: '#38bdf8', fontWeight: 800, fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                        ⠿ VÍDEO · ARRASTRA PARA MOVER
-                      </span>
-                      <button
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => setTomadatosVideoVisible(false)}
-                        style={{ background: '#64748b', color: '#ffffff', fontWeight: 800, fontSize: '0.65rem', padding: '0.25rem 0.55rem', borderRadius: 'var(--radius-full)', cursor: 'pointer' }}
-                      >
-                        OCULTAR
-                      </button>
-                    </div>
-                    <div style={{ position: 'relative', width: `${tomadatosVideoAncho}px`, maxWidth: '100%', padding: '0 8px 8px 0' }}>
-                      <video
-                        ref={tomadatosVideoRef}
-                        src={videoUrl}
-                        controls
-                        onTimeUpdate={(e) => sincronizarRelojVideo(e.currentTarget)}
-                        onPlay={(e) => reiniciarRelojVideo(e.currentTarget)}
-                        onSeeked={(e) => reiniciarRelojVideo(e.currentTarget)}
-                        onPointerDown={(e) => iniciarMovimientoVideoTomadatos(e, true)}
-                        onClickCapture={(e) => {
-                          if (suprimirClickVideoRef.current) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            suprimirClickVideoRef.current = false;
-                            return;
-                          }
-                          const r = e.currentTarget.getBoundingClientRect();
-                          if (e.clientY < r.bottom - 48) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                          }
-                        }}
-                        style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '12px', background: '#000000', cursor: 'grab' }}
-                      />
-                      <div
-                        onPointerDown={iniciarResizeVideoTomadatos}
-                        title="Arrastra para agrandar o reducir el vídeo"
-                        style={{ position: 'absolute', right: 0, bottom: 0, width: '18px', height: '18px', background: '#38bdf8', border: '2px solid #0f172a', borderRadius: '4px', cursor: 'nwse-resize', touchAction: 'none', boxShadow: '0 0 8px rgba(0,0,0,0.7)' }}
-                      />
-                    </div>
-                  </div>
-                )}
                 {contadorWarning && (
                   <div style={{
                     position: 'fixed',
@@ -6325,7 +6442,7 @@ const minutosPorJornada = [];
                       if (logAction('TIRO AREA')) {
                         setFromRival(false);
                         setTiroAreaCount(tiroAreaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6362,7 +6479,7 @@ const minutosPorJornada = [];
                       if (logAction('TIRO IZQUIERDA')) {
                         setFromRival(false);
                         setTiroIzquierdaCount(tiroIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6399,7 +6516,7 @@ const minutosPorJornada = [];
                       if (logAction('TIRO DERECHA')) {
                         setFromRival(false);
                         setTiroDerechaCount(tiroDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6436,7 +6553,7 @@ const minutosPorJornada = [];
                       if (logAction('TIRO FRONTAL')) {
                         setFromRival(false);
                         setTiroFrontalCount(tiroFrontalCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6473,7 +6590,7 @@ const minutosPorJornada = [];
                       if (logAction('CENTRO IZQUIERDA')) {
                         setFromRival(false);
                         setCentroIzquierdaCount(centroIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6510,7 +6627,7 @@ const minutosPorJornada = [];
                       if (logAction('CENTRO DERECHA')) {
                         setFromRival(false);
                         setCentroDerechaCount(centroDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6547,7 +6664,7 @@ const minutosPorJornada = [];
                       if (logAction('FALTA IZQUIERDA')) {
                         setFromRival(false);
                         setFaltaIzquierdaCount(faltaIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6584,7 +6701,7 @@ const minutosPorJornada = [];
                       if (logAction('FALTA DERECHA')) {
                         setFromRival(false);
                         setFaltaDerechaCount(faltaDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6621,7 +6738,7 @@ const minutosPorJornada = [];
                       if (logAction('FALTA FRONTAL')) {
                         setFromRival(false);
                         setFaltaFrontalCount(faltaFrontalCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6658,7 +6775,7 @@ const minutosPorJornada = [];
                       if (logAction('CORNER IZQUIERDA')) {
                         setFromRival(false);
                         setCornerIzquierdaCount(cornerIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6695,7 +6812,7 @@ const minutosPorJornada = [];
                       if (logAction('CORNER DERECHA')) {
                         setFromRival(false);
                         setCornerDerechaCount(cornerDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6740,7 +6857,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL TIRO AREA')) {
                         setFromRival(true);
                         setRivalTiroAreaCount(rivalTiroAreaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6777,7 +6894,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL TIRO IZQUIERDA')) {
                         setFromRival(true);
                         setRivalTiroIzquierdaCount(rivalTiroIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6814,7 +6931,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL TIRO DERECHA')) {
                         setFromRival(true);
                         setRivalTiroDerechaCount(rivalTiroDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6851,7 +6968,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL TIRO FRONTAL')) {
                         setFromRival(true);
                         setRivalTiroFrontalCount(rivalTiroFrontalCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6888,7 +7005,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL CENTRO IZQUIERDA')) {
                         setFromRival(true);
                         setRivalCentroIzquierdaCount(rivalCentroIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6925,7 +7042,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL CENTRO DERECHA')) {
                         setFromRival(true);
                         setRivalCentroDerechaCount(rivalCentroDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6962,7 +7079,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL FALTA IZQUIERDA')) {
                         setFromRival(true);
                         setRivalFaltaIzquierdaCount(rivalFaltaIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -6999,7 +7116,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL FALTA DERECHA')) {
                         setFromRival(true);
                         setRivalFaltaDerechaCount(rivalFaltaDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -7036,7 +7153,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL FALTA FRONTAL')) {
                         setFromRival(true);
                         setRivalFaltaFrontalCount(rivalFaltaFrontalCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -7073,7 +7190,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL CORNER IZQUIERDA')) {
                         setFromRival(true);
                         setRivalCornerIzquierdaCount(rivalCornerIzquierdaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -7110,7 +7227,7 @@ const minutosPorJornada = [];
                       if (logAction('RIVAL CORNER DERECHA')) {
                         setFromRival(true);
                         setRivalCornerDerechaCount(rivalCornerDerechaCount + 1);
-                        setActiveTab('finalizaciones');
+                        cambiarHoja('finalizaciones');
                       }
                     }}
                     style={{
@@ -9041,35 +9158,35 @@ const minutosPorJornada = [];
                     {/* Columna izquierda */}
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '1rem', alignItems: 'center' }}>
                       <button
-                        onClick={() => { if (logAction('FUERA', 'finalizacion')) { setFueraCount(fueraCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('FUERA', 'finalizacion')) { setFueraCount(fueraCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>FUERA</span>
                         <span style={{ background: '#ffffff', color: '#16a34a', fontWeight: 900, fontSize: '1rem', padding: '0.2rem 0.7rem', borderRadius: '8px', minWidth: '30px', textAlign: 'center' }}>{fueraCount}</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('BLOCAJE', 'finalizacion')) { setBlocajeCount(blocajeCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('BLOCAJE', 'finalizacion')) { setBlocajeCount(blocajeCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>BLOCAJE</span>
                         <span style={{ background: '#ffffff', color: '#16a34a', fontWeight: 900, fontSize: '1rem', padding: '0.2rem 0.7rem', borderRadius: '8px', minWidth: '30px', textAlign: 'center' }}>{blocajeCount}</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('FINAL+BLOCA', 'finalizacion')) { setFinalBocaCount(finalBocaCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('FINAL+BLOCA', 'finalizacion')) { setFinalBocaCount(finalBocaCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>FINAL+BLOCA</span>
                         <span style={{ background: '#ffffff', color: '#16a34a', fontWeight: 900, fontSize: '1rem', padding: '0.2rem 0.7rem', borderRadius: '8px', minWidth: '30px', textAlign: 'center' }}>{finalBocaCount}</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('FINAL+DESP', 'finalizacion')) { setFinalDespCount(finalDespCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('FINAL+DESP', 'finalizacion')) { setFinalDespCount(finalDespCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>FINAL+DESP</span>
                         <span style={{ background: '#ffffff', color: '#16a34a', fontWeight: 900, fontSize: '1rem', padding: '0.2rem 0.7rem', borderRadius: '8px', minWidth: '30px', textAlign: 'center' }}>{finalDespCount}</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('FINAL+FUERA', 'finalizacion')) { setFinalFueraCount(finalFueraCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('FINAL+FUERA', 'finalizacion')) { setFinalFueraCount(finalFueraCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>FINAL+FUERA</span>
@@ -9098,7 +9215,7 @@ const minutosPorJornada = [];
                           const newLog = actionLog.slice(1);
                           setActionLog(newLog);
                           recomputeCountersFromLog(newLog);
-                          setActiveTab('acciones');
+                          volverDeFinalizaciones();
                         }}
                         title="Eliminar última acción cargada"
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#eab308', color: '#000000', fontWeight: 900, fontSize: '2.6rem', lineHeight: '1', padding: '0.6rem 2rem', borderRadius: '12px', minWidth: 'fit-content', cursor: 'pointer', border: 'none', marginTop: '1.5rem' }}
@@ -9106,14 +9223,14 @@ const minutosPorJornada = [];
                         <span>&#8629;</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('DESPEJE PORTERO', 'finalizacion')) { setDespejePorteroCount(despejePorteroCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('DESPEJE PORTERO', 'finalizacion')) { setDespejePorteroCount(despejePorteroCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>DESPEJE PORTERO</span>
                         <span style={{ background: '#ffffff', color: '#16a34a', fontWeight: 900, fontSize: '1rem', padding: '0.2rem 0.7rem', borderRadius: '8px', minWidth: '30px', textAlign: 'center' }}>{despejePorteroCount}</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('DESPEJE DEFENSA', 'finalizacion')) { setDespejeDefensaCount(despejeDefensaCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('DESPEJE DEFENSA', 'finalizacion')) { setDespejeDefensaCount(despejeDefensaCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>DESPEJE DEFENSA</span>
@@ -9137,14 +9254,14 @@ const minutosPorJornada = [];
                         <span style={{ background: '#ffffff', color: '#ef4444', fontWeight: 900, fontSize: '1rem', padding: '0.2rem 0.7rem', borderRadius: '8px', minWidth: '30px', textAlign: 'center' }}>{golRivalCount}</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('PENAL + FUERA', 'finalizacion')) { setPenalCount(penalCount + 1); setPenalFueraCount(penalFueraCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('PENAL + FUERA', 'finalizacion')) { setPenalCount(penalCount + 1); setPenalFueraCount(penalFueraCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>PENAL + FUERA</span>
                         <span style={{ background: '#ffffff', color: '#16a34a', fontWeight: 900, fontSize: '1rem', padding: '0.2rem 0.7rem', borderRadius: '8px', minWidth: '30px', textAlign: 'center' }}>{penalFueraCount}</span>
                       </button>
                       <button
-                        onClick={() => { if (logAction('INFRACCION', 'finalizacion')) { setInfraccionCount(infraccionCount + 1); setActiveTab('acciones'); } }}
+                        onClick={() => { if (logAction('INFRACCION', 'finalizacion')) { setInfraccionCount(infraccionCount + 1); volverDeFinalizaciones(); } }}
                         style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', background: '#16a34a', color: '#ffffff', fontWeight: 900, fontSize: '0.95rem', padding: '0.8rem 1.5rem', borderRadius: '12px', minWidth: 'fit-content', textTransform: 'uppercase', letterSpacing: '0.05em' }}
                       >
                         <span>INFRACCION</span>

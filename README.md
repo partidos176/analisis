@@ -19,13 +19,14 @@ Al iniciar sesión se accede a un menú con tres modos:
 |---|---|
 | `ALINEACION` | Alineación 1-4-4-2, dorsales y jugadores. |
 | `ACCIONES` | Registro de acciones propias/rival, tiros, faltas, centros, córners, pérdidas, transiciones, goles, penaltis, saques, infracciones y ocasiones. Los botones `FALTAS PROPIAS` (debajo de `ON RIVAL`) y `FALTAS RIVAL` (debajo de `OFF RIVAL`) suman +1 al pulsarlos (registran la acción y guardan su contador con el partido). Incluye un botón `PAUSE`/`CONTINUAR` bajo la jornada para detener y reanudar los dos contadores de tiempo. Los botones laterales (tiro, centro y falta) se ordenan con `IZQUIERDA` encima de `DERECHA`, tanto en la columna propia como en la rival. |
-| `FINALIZACIONES` | Finalizaciones: fuera, blocaje, final a boca, final desde dentro, despejes, etc. |
+| `FINALIZACIONES` | Finalizaciones: fuera, blocaje, final a boca, final desde dentro, despejes, etc. Al elegir una finalización se vuelve a la hoja desde la que se abrió (PANTALLA o ACCIONES). |
 | `GOLES` | Listado de goles propios y rivales. |
 | `SUSTITUCIONES` | Cambios de jugadores. |
 | `DATOS` | Datos del partido: equipos, jornada y metadatos. |
 | `POSESIÓN` | Posesión propia/rival y disputas. En la tabla por minutos, los porcentajes de posesión propia y rival se muestran siempre en negro. |
 | `VÍDEOS` | Carga/gestión del vídeo del partido y reproducción. Los offsets de sincronización se guardan por partido/vídeo, así que al reabrir basta con cargar el vídeo. El desplegable de filtros incluye la opción `NOTAS`, que muestra todas las notas con su texto editable; al pulsar el minuto, el vídeo va a ese punto en silencio. |
 | `NOTA VOZ` | Notas asociadas al análisis, numeradas consecutivamente desde la 1 (reproducir audio, minuto ajustable con `+`/`-`, bloque de texto editable y acciones; sin nombre de archivo ni etiqueta «Nube»). El audio y sus metadatos (texto, minuto, fecha, tipo y nombre) se guardan en Realtime Database (máx. ~7 MB por nota); el workflow de limpieza borra el audio a los 30 días y conserva los metadatos. Si no se puede subir, la nota queda de respaldo en IndexedDB del navegador. |
+| `PANTALLA` | Tagueo en directo con un vídeo flotante (se arrastra, se redimensiona y se oculta con `OCULTAR`/`VER VÍDEO`) y velocidades `x1`/`x2`/`x3` para el vídeo y los contadores. El botón `PAUSE`/`CONTINUAR` detiene o reanuda también el vídeo. Los dos contadores (tiempo del partido y contador de parte) se pueden editar con un clic (`mm:ss`), incluso con el vídeo reproduciéndose. `INICIO 1ª PARTE` e `INICIO 2ª PARTE` arrancan a la vez los contadores y el vídeo. Al salir de la hoja PANTALLA se pausan el vídeo y los contadores, y se reanudan al volver (si seguían en marcha). |
 
 ### TOTALES — pestañas
 `TOTAL RESULTADOS`, `TOTAL GOLES`, `TOTAL ACCIONES`, `PERIODO/ACCIÓN`, `TOTAL %`, `TOTAL POSESIÓN`, `TOTAL JUGADO`, `MINUTOS JORNADA`, `DATOS JUGADOR`, `CADETES`.
