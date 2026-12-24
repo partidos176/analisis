@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { auth, db, onAuthStateChanged, signOut, ref, set, push, onValue, update, remove, get } from './firebase';
 import { guardarAudioNota, borrarAudioNota, limpiarAudiosAntiguos, DIAS_RETENCION_AUDIO } from './persistencia';
 import Login from './components/Login';
@@ -208,7 +208,8 @@ const matchTabs = [
   { id: 'datos', label: 'DATOS' },
   { id: 'posesion', label: 'POSESIÓN' },
   { id: 'videos', label: 'VÍDEOS' },
-  { id: 'vario', label: 'NOTA VOZ' }
+  { id: 'vario', label: 'NOTA VOZ' },
+  { id: 'tomadatos', label: 'PANTALLA' }
 ];
 
 const totalesTabsDef = [
@@ -349,7 +350,7 @@ const NotaVozFila = ({ nota, numero, onBorrar, onSeek, onChangeTexto, onChangeMi
   );
 };
 
-// Editor inline mm:ss de los contadores de tiempo (ACCIONES).
+// Editor inline mm:ss de los contadores de tiempo (PANTALLA/ACCIONES).
 const EditorTiempo = ({ minutos, segundos, color = '#38bdf8', onGuardar, onCancelar, style }) => {
   const [min, setMin] = useState(String(minutos));
   const [sec, setSec] = useState(String(segundos));
@@ -409,6 +410,50 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [vista, setVista] = useState('menu');
+  const [timelineVideo, setTimelineVideo] = useState(null);
+  const [timelineTime, setTimelineTime] = useState(0);
+  const [fin1Time, setFin1Time] = useState(null);
+  const [fin1EndTime, setFin1EndTime] = useState(null);
+  const [inicio2Time, setInicio2Time] = useState(null);
+  const [fin2EndTime, setFin2EndTime] = useState(null);
+  const [timelineRows, setTimelineRows] = useState([]);
+  const [timelineRows2, setTimelineRows2] = useState([{ action: '', finalization: '', time: null }]);
+  const [showAllRows1, setShowAllRows1] = useState(false);
+  const [showAllRows2, setShowAllRows2] = useState(false);
+  const timelineVideoUrl = useMemo(() => timelineVideo ? URL.createObjectURL(timelineVideo) : null, [timelineVideo]);
+  const timelineVideoRef = useRef(null);
+
+  useEffect(() => {
+    if (!timelineVideo) return;
+    const v = timelineVideoRef.current;
+    if (!v) return;
+    const handler = (e) => {
+      if (e.code === 'End' || e.code === 'Home' || e.code === 'ArrowRight' || e.code === 'ArrowLeft' || e.code === 'Space') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (e.code === 'End') v.currentTime = Math.min(v.duration || 0, v.currentTime + 5);
+        else if (e.code === 'Home') v.currentTime = Math.max(0, v.currentTime - 5);
+        else if (e.code === 'ArrowRight') v.currentTime = Math.min(v.duration || 0, v.currentTime + 5);
+        else if (e.code === 'ArrowLeft') v.currentTime = Math.max(0, v.currentTime - 5);
+        else if (e.code === 'Space') { if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause(); }
+      }
+    };
+    v.addEventListener('keydown', handler, { capture: true });
+    return () => v.removeEventListener('keydown', handler, { capture: true });
+  }, [timelineVideo]);
+
+  useEffect(() => {
+    if (!timelineVideo) return;
+    const iv = setInterval(() => {
+      const v = timelineVideoRef.current;
+      if (v) {
+        const t = Math.floor(v.currentTime || 0);
+        setTimelineTime(prev => (prev === t ? prev : t));
+      }
+    }, 500);
+    return () => clearInterval(iv);
+  }, [timelineVideo]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
@@ -762,6 +807,8 @@ export default function App() {
   const [fin2Aviso, setFin2Aviso] = useState(false);
   const [editingTimer, setEditingTimer] = useState(false);
   const [editingContador, setEditingContador] = useState(false);
+  // Hoja a la que volver al terminar en FINALIZACIONES (PANTALLA o ACCIONES).
+  const hojaOrigenFinalizacionesRef = useRef('acciones');
   const [posesionMatchIds, setPosesionMatchIds] = useState([]);
   const [posesionDropdownOpen, setPosesionDropdownOpen] = useState(false);
   const [hiddenLines, setHiddenLines] = useState({});
@@ -800,6 +847,20 @@ export default function App() {
   const videoRef = useRef(null);
   const previewVideoRef = useRef(null);
   const contenedorVideoRef = useRef(null);
+  // ── Hoja PANTALLA: vídeo flotante y velocidades de tagueo ─────────────────
+  const tomadatosVideoRef = useRef(null);
+  const tomadatosVideoInputRef = useRef(null);
+  const [tomadatosVideoVisible, setTomadatosVideoVisible] = useState(true);
+  const [tomadatosVideoAncho, setTomadatosVideoAncho] = useState(480);
+  const [tomadatosVideoPos, setTomadatosVideoPos] = useState({ x: 24, y: 96 });
+  const [timerSpeedMultiplier, setTimerSpeedMultiplier] = useState(1);
+  const tomadatosVideoEstadoRef = useRef({ url: null, time: 0, playing: false, rate: 1 });
+  // Estado del vídeo/contadores al salir de PANTALLA para reanudarlos al volver.
+  const videoEraReproduciendoRef = useRef(false);
+  const autoPausaPorHojaRef = useRef(false);
+  const suprimirClickVideoRef = useRef(false);
+  const videoClockMainRef = useRef(null);
+  const videoClockPartRef = useRef(null);
   const [fsActivo, setFsActivo] = useState(false);
   const [corteSegundos, setCorteSegundos] = useState(15);
   const [filtroAccion, setFiltroAccion] = useState('');
@@ -844,6 +905,148 @@ export default function App() {
     return false;
   };
 
+  // ── Hoja PANTALLA ─────────────────────────────────────────────────────────
+  // Carga de vídeo compartida con la hoja VÍDEOS (botón AGREGAR VÍDEO).
+  const handleVideoFileSelected = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+    if (previewVideoUrl) URL.revokeObjectURL(previewVideoUrl);
+    let safeFile = file;
+    try {
+      safeFile = new Blob([file], { type: file.type || 'video/mp4' });
+      try { safeFile.name = file.name; } catch (_) {}
+    } catch (err) {
+      console.warn('[vídeo] no se pudo crear Blob, uso File original', err);
+    }
+    setVideoFile(safeFile);
+    setVideoFileName(file.name);
+    setVideoUploaded(false);
+    comprobarCacheServidor(safeFile, file.name);
+    setVideoUrl(URL.createObjectURL(safeFile));
+    try {
+      const guardado = JSON.parse(localStorage.getItem('ft_video_offsets_' + file.name) || 'null');
+      if (guardado && (guardado.off1 != null || guardado.off2 != null)) {
+        if (guardado.off1 != null) setVideoTimeOffset(guardado.off1);
+        if (guardado.off2 != null) setVideoTimeOffset2(guardado.off2);
+      }
+    } catch (_) {}
+    setAccionSeleccionada(null);
+    setPreviewVideoUrl(null);
+    setPreviewNombres([]);
+    setCorteError('');
+    setTomadatosVideoVisible(true);
+    e.target.value = '';
+  };
+
+  // x1/x2/x3: velocidad del vídeo (1x/2x/3x) y de los contadores de tiempo.
+  const reproducirVideoVelocidad = (multiplicador) => {
+    const v = tomadatosVideoRef.current;
+    if (v) {
+      try { v.playbackRate = multiplicador; } catch (_) {}
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    }
+    setTimerSpeedMultiplier(multiplicador);
+    setTomadatosVideoVisible(true);
+    if (timersPausados) {
+      timerBaseRef.current = timerSeconds;
+      timerStartMsRef.current = Date.now();
+      contadorBaseRef.current = contadorParteSeconds;
+      contadorStartMsRef.current = Date.now();
+      setTimerRunning(true);
+      setContadorParteRunning(true);
+      setTimersPausados(false);
+    } else {
+      setTimerRunning(true);
+      setContadorParteRunning(true);
+    }
+  };
+
+  // Arrastrar el panel flotante por la pantalla (barra superior o el propio vídeo).
+  const iniciarMovimientoVideoTomadatos = (e, desdeVideo = false) => {
+    if (e.target.closest && e.target.closest('button')) return;
+    if (desdeVideo) {
+      const r = e.currentTarget.getBoundingClientRect();
+      if (e.clientY > r.bottom - 48) return;
+    } else {
+      e.preventDefault();
+    }
+    const inicio = { px: e.clientX, py: e.clientY, x: tomadatosVideoPos.x, y: tomadatosVideoPos.y };
+    let movido = false;
+    const alMover = (ev) => {
+      const dx = ev.clientX - inicio.px;
+      const dy = ev.clientY - inicio.py;
+      if (!movido && Math.abs(dx) + Math.abs(dy) < 6) return;
+      movido = true;
+      setTomadatosVideoPos({
+        x: Math.max(0, Math.min(window.innerWidth - 80, inicio.x + dx)),
+        y: Math.max(0, Math.min(window.innerHeight - 80, inicio.y + dy))
+      });
+    };
+    const alSoltar = () => {
+      window.removeEventListener('pointermove', alMover);
+      window.removeEventListener('pointerup', alSoltar);
+      window.removeEventListener('pointercancel', alSoltar);
+      document.body.style.userSelect = '';
+      if (movido && desdeVideo) {
+        suprimirClickVideoRef.current = true;
+        setTimeout(() => { suprimirClickVideoRef.current = false; }, 0);
+      }
+    };
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', alMover);
+    window.addEventListener('pointerup', alSoltar);
+    window.addEventListener('pointercancel', alSoltar);
+  };
+
+  // Redimensionar el vídeo arrastrando la esquina inferior derecha.
+  const iniciarResizeVideoTomadatos = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const inicio = { x: e.clientX, ancho: tomadatosVideoAncho };
+    const alMover = (ev) => {
+      const max = Math.max(240, Math.min(window.innerWidth - 60, 1600));
+      setTomadatosVideoAncho(Math.max(240, Math.min(max, inicio.ancho + (ev.clientX - inicio.x))));
+    };
+    const alSoltar = () => {
+      window.removeEventListener('pointermove', alMover);
+      window.removeEventListener('pointerup', alSoltar);
+      window.removeEventListener('pointercancel', alSoltar);
+      document.body.style.userSelect = '';
+    };
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', alMover);
+    window.addEventListener('pointerup', alSoltar);
+    window.addEventListener('pointercancel', alSoltar);
+  };
+
+  // Contadores guiados por el vídeo real (pausas, buffering y 2x/3x incluidos).
+  const reiniciarRelojVideo = (v) => {
+    videoClockMainRef.current = { videoStart: v.currentTime, timerStart: timerSeconds };
+    videoClockPartRef.current = { videoStart: v.currentTime, timerStart: contadorParteSeconds };
+  };
+  const sincronizarRelojVideo = (v) => {
+    if (!timerRunning || timersPausados) return;
+    if (!videoClockMainRef.current) videoClockMainRef.current = { videoStart: v.currentTime, timerStart: timerSeconds };
+    if (!videoClockPartRef.current) videoClockPartRef.current = { videoStart: v.currentTime, timerStart: contadorParteSeconds };
+    const bm = videoClockMainRef.current;
+    const objetivoMain = Math.round(bm.timerStart + (v.currentTime - bm.videoStart));
+    if (Math.abs(timerSeconds - objetivoMain) > 10) {
+      videoClockMainRef.current = { videoStart: v.currentTime, timerStart: timerSeconds };
+    } else if (objetivoMain !== timerSeconds) {
+      setTimerSeconds(objetivoMain);
+    }
+    if (contadorParteRunning) {
+      const bp = videoClockPartRef.current;
+      const objetivoPart = Math.round(bp.timerStart + (v.currentTime - bp.videoStart));
+      if (Math.abs(contadorParteSeconds - objetivoPart) > 10) {
+        videoClockPartRef.current = { videoStart: v.currentTime, timerStart: contadorParteSeconds };
+      } else if (objetivoPart !== contadorParteSeconds) {
+        setContadorParteSeconds(objetivoPart);
+      }
+    }
+  };
   const [accionSeleccionada, setAccionSeleccionada] = useState(null);
   const [corteInicio, setCorteInicio] = useState(0);
   const [corteFin, setCorteFin] = useState(15);
@@ -2120,10 +2323,16 @@ export default function App() {
     return true;
   };
 
-  // Cambia de hoja (FINALIZACIONES vuelve siempre a ACCIONES al terminar).
-  const cambiarHoja = (destino) => setActiveTab(destino);
+  // Cambia de hoja recordando desde cuál se abre FINALIZACIONES, para volver
+  // a ella al taguear el resultado (por ejemplo desde PANTALLA).
+  const cambiarHoja = (destino) => {
+    if (destino === 'finalizaciones' && activeTab !== 'finalizaciones') {
+      hojaOrigenFinalizacionesRef.current = activeTab === 'tomadatos' ? 'tomadatos' : 'acciones';
+    }
+    setActiveTab(destino);
+  };
 
-  const volverDeFinalizaciones = () => setActiveTab('acciones');
+  const volverDeFinalizaciones = () => setActiveTab(hojaOrigenFinalizacionesRef.current);
 
   const decrementCounter = (name) => {
     const map = {
@@ -2249,6 +2458,15 @@ export default function App() {
     setPenalCount(penalTotal);
   };
 
+  // Arranca el vídeo de PANTALLA si está cargado (lo usan INICIO de parte).
+  const reproducirVideoPantalla = () => {
+    const v = tomadatosVideoRef.current;
+    if (!v) return;
+    if (v.ended) { try { v.currentTime = 0; } catch (_) {} }
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {});
+  };
+
   const handlePrimeraParte = () => {
     setPeriodo('1ª PARTE');
     setTimerSeconds(0);
@@ -2260,6 +2478,9 @@ export default function App() {
     contadorStartMsRef.current = Date.now();
     setContadorParteRunning(true);
     setTimersPausados(false);
+    videoClockMainRef.current = null;
+    videoClockPartRef.current = null;
+    reproducirVideoPantalla();
     logAction('1ª PARTE');
   };
 
@@ -2273,6 +2494,8 @@ export default function App() {
     contadorStartMsRef.current = Date.now();
     setContadorParteRunning(true);
     setTimersPausados(false);
+    videoClockPartRef.current = null;
+    reproducirVideoPantalla();
     logAction('2ª PARTE');
   };
 
@@ -2314,6 +2537,8 @@ export default function App() {
     setTimerSeconds(total);
     timerBaseRef.current = total;
     timerStartMsRef.current = Date.now();
+    const v = tomadatosVideoRef.current;
+    videoClockMainRef.current = v ? { videoStart: v.currentTime, timerStart: total } : null;
     setEditingTimer(false);
   };
 
@@ -2321,18 +2546,32 @@ export default function App() {
     setContadorParteSeconds(total);
     contadorBaseRef.current = total;
     contadorStartMsRef.current = Date.now();
+    const v = tomadatosVideoRef.current;
+    videoClockPartRef.current = v ? { videoStart: v.currentTime, timerStart: total } : null;
     setEditingContador(false);
   };
 
-  // Detiene los contadores guardando su estado (PAUSE).
+  // El reloj del partido sigue al vídeo cuando estamos en PANTALLA (aunque
+  // esté en pausa, como siempre) o cuando el vídeo sigue reproduciéndose en
+  // segundo plano en otra hoja. Si está parado fuera de PANTALLA, manda el
+  // reloj de pared de siempre.
+  const videoControlaReloj = () => {
+    const v = tomadatosVideoRef.current;
+    if (!v) return false;
+    return activeTab === 'tomadatos' || !v.paused;
+  };
+
+  // Detiene los contadores guardando su estado (PAUSE o salida de PANTALLA).
   const pausarTimers = () => {
     const now = Date.now();
-    if (timerRunning) {
-      const elapsed = Math.floor((now - timerStartMsRef.current) / 1000);
+    // Con vídeo en PANTALLA el contador lo marca el vídeo: no se recalcula
+    // desde el reloj para no descuadrarlo.
+    if (timerRunning && !tomadatosVideoRef.current) {
+      const elapsed = Math.floor((now - timerStartMsRef.current) / 1000) * timerSpeedMultiplier;
       setTimerSeconds(timerBaseRef.current + elapsed);
     }
-    if (contadorParteRunning) {
-      const elapsed = Math.floor((now - contadorStartMsRef.current) / 1000);
+    if (contadorParteRunning && !tomadatosVideoRef.current) {
+      const elapsed = Math.floor((now - contadorStartMsRef.current) / 1000) * timerSpeedMultiplier;
       setContadorParteSeconds(contadorBaseRef.current + elapsed);
     }
     timersPrevRef.current = { timer: timerRunning, contador: contadorParteRunning };
@@ -2355,12 +2594,49 @@ export default function App() {
   };
 
   const togglePauseTimers = () => {
+    // Un toque manual del usuario anula la pausa automática por cambio de hoja.
+    autoPausaPorHojaRef.current = false;
     if (timersPausados) {
       reanudarTimers();
+      if (tomadatosVideoRef.current) {
+        const p = tomadatosVideoRef.current.play();
+        if (p && p.catch) p.catch(() => {});
+      }
     } else {
       pausarTimers();
+      // Pausa manual: no reanudar el vídeo automáticamente al volver a PANTALLA.
+      videoEraReproduciendoRef.current = false;
+      if (tomadatosVideoRef.current) {
+        tomadatosVideoRef.current.pause();
+      }
     }
   };
+
+  // Al salir de PANTALLA se pausan el vídeo y los contadores; al volver se
+  // reanudan en el mismo instante (solo lo que seguía en marcha).
+  const hojaAnteriorRef = useRef(activeTab);
+  useEffect(() => {
+    const anterior = hojaAnteriorRef.current;
+    hojaAnteriorRef.current = activeTab;
+    if (anterior === activeTab) return;
+    const v = tomadatosVideoRef.current;
+    if (anterior === 'tomadatos' && activeTab !== 'tomadatos') {
+      videoEraReproduciendoRef.current = !!(v && !v.paused);
+      if (v && !v.paused) v.pause();
+      autoPausaPorHojaRef.current = !timersPausados && (timerRunning || contadorParteRunning);
+      if (autoPausaPorHojaRef.current) pausarTimers();
+    } else if (anterior !== 'tomadatos' && activeTab === 'tomadatos') {
+      if (autoPausaPorHojaRef.current) {
+        autoPausaPorHojaRef.current = false;
+        if (timersPausados) reanudarTimers();
+      }
+      if (videoEraReproduciendoRef.current) {
+        videoEraReproduciendoRef.current = false;
+        const p = v && v.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -2369,38 +2645,42 @@ export default function App() {
     timerBaseRef.current = timerSeconds;
     timerStartMsRef.current = Date.now();
     const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - timerStartMsRef.current) / 1000);
+      // Con vídeo en PANTALLA manda el vídeo (onTimeUpdate); x2/x3 multiplican.
+      if (videoControlaReloj()) return;
+      const elapsed = Math.floor((Date.now() - timerStartMsRef.current) / 1000) * timerSpeedMultiplier;
       setTimerSeconds(timerBaseRef.current + elapsed);
-    }, 1000);
+    }, 1000 / timerSpeedMultiplier);
     return () => clearInterval(interval);
-  }, [timerRunning]);
+  }, [timerRunning, timerSpeedMultiplier, activeTab]);
 
   useEffect(() => {
     if (!contadorParteRunning) return;
     contadorBaseRef.current = contadorParteSeconds;
     contadorStartMsRef.current = Date.now();
     const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - contadorStartMsRef.current) / 1000);
+      if (videoControlaReloj()) return;
+      const elapsed = Math.floor((Date.now() - contadorStartMsRef.current) / 1000) * timerSpeedMultiplier;
       setContadorParteSeconds(contadorBaseRef.current + elapsed);
-    }, 1000);
+    }, 1000 / timerSpeedMultiplier);
     return () => clearInterval(interval);
-  }, [contadorParteRunning]);
+  }, [contadorParteRunning, timerSpeedMultiplier, activeTab]);
 
   // Al volver a la pestaña (o a la ventana), recalcular al instante para
   // compensar los ticks que el navegador haya pausado en segundo plano.
   useEffect(() => {
     const recalc = () => {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (videoControlaReloj()) return;
       const now = Date.now();
       if (timerRunning) {
-        const elapsed = Math.floor((now - timerStartMsRef.current) / 1000);
+        const elapsed = Math.floor((now - timerStartMsRef.current) / 1000) * timerSpeedMultiplier;
         const val = timerBaseRef.current + elapsed;
         setTimerSeconds(val);
         timerBaseRef.current = val;
         timerStartMsRef.current = now;
       }
       if (contadorParteRunning) {
-        const elapsed = Math.floor((now - contadorStartMsRef.current) / 1000);
+        const elapsed = Math.floor((now - contadorStartMsRef.current) / 1000) * timerSpeedMultiplier;
         const val = contadorBaseRef.current + elapsed;
         setContadorParteSeconds(val);
         contadorBaseRef.current = val;
@@ -2415,7 +2695,30 @@ export default function App() {
       window.removeEventListener('focus', recalc);
       window.removeEventListener('pageshow', recalc);
     };
-  }, [timerRunning, contadorParteRunning]);
+  }, [timerRunning, contadorParteRunning, activeTab]);
+
+  // Conserva el instante, la velocidad y el estado del vídeo de PANTALLA si el
+  // reproductor se desmonta (p. ej. al salir del partido) y se vuelve a montar.
+  // Cambiar de hoja ya no lo desmonta: el vídeo sigue reproduciéndose.
+  useEffect(() => {
+    const v = tomadatosVideoRef.current;
+    if (!v) return;
+    const estado = tomadatosVideoEstadoRef.current;
+    if (estado.url && estado.url === videoUrl) {
+      if (estado.time > 0) { try { v.currentTime = estado.time; } catch (_) {} }
+      try { v.playbackRate = estado.rate || 1; } catch (_) {}
+      if (estado.playing) {
+        const p = v.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    }
+    return () => {
+      estado.url = v.src;
+      estado.time = v.currentTime || 0;
+      estado.playing = !v.paused;
+      estado.rate = v.playbackRate || 1;
+    };
+  }, [videoUrl]);
 
   const handleLogout = async () => {
     try {
@@ -2638,6 +2941,10 @@ export default function App() {
       <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
         <header className="app-header">
           <button className="btn-sm btn-secondary app-back-btn" onClick={() => setVista('menu')}>&#8592;</button>
+          <nav className="app-tabs">
+            <button className="tab-btn active">TIMELINE</button>
+            <button className="tab-btn" onClick={() => { setVista('analisis'); setActiveTab('tomadatos'); }}>PANTALLA</button>
+          </nav>
           <div className="app-header-actions">
             <button
               onClick={() => setVista('menu')}
@@ -2648,7 +2955,355 @@ export default function App() {
             </button>
           </div>
         </header>
-        <main style={{ flex: 1, padding: '2rem' }} />
+        <main style={{ flex: 1, padding: '2rem' }}>
+          <div style={{
+            background: 'var(--bg-card)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '2rem',
+            minHeight: '400px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.5rem',
+            alignItems: 'center'
+          }}>
+            {timelineVideo ? (
+              <>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', marginTop: '0.5rem' }}>
+                <div style={{ position: 'relative', width: '70%' }}>
+                  <video
+                    ref={timelineVideoRef}
+                    src={timelineVideoUrl}
+                    controls
+                    onTimeUpdate={(e) => setTimelineTime(Math.floor(e.target.currentTime))}
+                    onSeeked={(e) => setTimelineTime(Math.floor(e.target.currentTime))}
+                    onPlay={(e) => setTimelineTime(Math.floor(e.target.currentTime))}
+                    style={{ width: '100%', height: 'auto', borderRadius: '8px', display: 'block' }}
+                  />
+                  <button
+                    onClick={() => { setTimelineVideo(null); setTimelineTime(0); }}
+                    style={{
+                      position: 'absolute',
+                      top: '10px',
+                      right: '10px',
+                      background: '#ef4444',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '50%',
+                      width: '32px',
+                      height: '32px',
+                      fontSize: '1rem',
+                      fontWeight: 900,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      zIndex: 10,
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.4)'
+                    }}
+                  >
+                    ✕
+                  </button>
+                  <span style={{
+                    position: 'absolute',
+                    bottom: '32px',
+                    left: '50px',
+                    background: 'rgba(0,0,0,0.7)',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.9rem',
+                    padding: '0.2rem 0.5rem',
+                    borderRadius: '6px',
+                    fontFamily: 'var(--font-mono)',
+                    zIndex: 10
+                  }}>
+                    {String(Math.floor(timelineTime / 60)).padStart(2, '0')}:{String(timelineTime % 60).padStart(2, '0')}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', order: -1, width: '100%', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <button onClick={() => { setFin1Time(timelineTime); setTimelineRows(prev => [...prev, { action: 'INICIO 1ª PARTE', finalization: '', time: timelineTime }, { action: '', finalization: '-', time: null }]); }} style={{ background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.5rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>
+                      INICIO 1ª PARTE
+                    </button>
+                    {fin1Time !== null && (
+                      <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.9rem', fontFamily: 'var(--font-mono)', background: '#0284c7', padding: '0.2rem 0.5rem', borderRadius: '6px' }}>
+                        {String(Math.floor(fin1Time / 60)).padStart(2, '0')}:{String(fin1Time % 60).padStart(2, '0')}
+                      </span>
+                    )}
+                    <button onClick={() => setFin1EndTime(timelineTime)} style={{ background: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.5rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>
+                      FIN 1ª PARTE
+                    </button>
+                    {fin1EndTime !== null && (
+                      <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.9rem', fontFamily: 'var(--font-mono)', background: '#ef4444', padding: '0.2rem 0.5rem', borderRadius: '6px' }}>
+                        {String(Math.floor(fin1EndTime / 60)).padStart(2, '0')}:{String(fin1EndTime % 60).padStart(2, '0')}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <button onClick={() => setInicio2Time(timelineTime)} style={{ background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.5rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>
+                      INICIO 2ª PARTE
+                    </button>
+                    {inicio2Time !== null && (
+                      <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.9rem', fontFamily: 'var(--font-mono)', background: '#0284c7', padding: '0.2rem 0.5rem', borderRadius: '6px' }}>
+                        {String(Math.floor(inicio2Time / 60)).padStart(2, '0')}:{String(inicio2Time % 60).padStart(2, '0')}
+                      </span>
+                    )}
+                    <button onClick={() => setFin2EndTime(timelineTime)} style={{ background: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '0.5rem 1.5rem', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>
+                      FIN 2ª PARTE
+                    </button>
+                    {fin2EndTime !== null && (
+                      <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.9rem', fontFamily: 'var(--font-mono)', background: '#ef4444', padding: '0.2rem 0.5rem', borderRadius: '6px' }}>
+                        {String(Math.floor(fin2EndTime / 60)).padStart(2, '0')}:{String(fin2EndTime % 60).padStart(2, '0')}
+                      </span>
+                    )}
+                  </div>
+                  {fin1EndTime !== null && inicio2Time !== null && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
+                      <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.85rem', fontFamily: 'Inter, sans-serif', background: '#22c55e', padding: '0.2rem 0.5rem', borderRadius: '6px' }}>DESCANSO:</span>
+                      <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.9rem', fontFamily: 'var(--font-mono)', background: '#22c55e', padding: '0.2rem 0.5rem', borderRadius: '6px' }}>
+                        {String(Math.floor((inicio2Time - fin1EndTime) / 60)).padStart(2, '0')}:{String((inicio2Time - fin1EndTime) % 60).padStart(2, '0')}
+                      </span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
+                    <button onClick={() => {
+                      if (timelineRows.length > 0 && timelineRows[timelineRows.length - 1].action === 'FIN 1ª PARTE') {
+                        setTimelineRows2(prev => [...prev, { action: '', finalization: '-', time: null }]);
+                      } else {
+                        setTimelineRows(prev => [...prev, { action: '', finalization: '-', time: null }]);
+                      }
+                    }} style={{ background: '#6366f1', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.3rem 0.8rem', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', boxShadow: '0 2px 6px rgba(0,0,0,0.3)' }}>
+                    GENERAR LINEA
+                  </button>
+                    <button onClick={() => {
+                      const toMatchTime = (rawTime, isParte2) => {
+                        if (fin1Time == null) return null;
+                        if (isParte2 && inicio2Time != null && fin1EndTime != null) {
+                          const descanso = inicio2Time - fin1EndTime;
+                          return Math.max(0, rawTime - descanso - fin1Time);
+                        }
+                        return Math.max(0, rawTime - fin1Time);
+                      };
+                      const fmt = (secs) => {
+                        if (secs == null) return '--:--';
+                        const s = Math.floor(secs);
+                        return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+                      };
+                      const data = {
+                        tiempoInicio1: fin1Time,
+                        tiempoFin1: fin1EndTime,
+                        tiempoInicio2: inicio2Time,
+                        tiempoFin2: fin2EndTime,
+                        partes: [
+                          ...timelineRows.map(r => ({ parte: '1ª PARTE', accion: r.action, finalizacion: r.finalization, tiempo: r.time, tiempoMatch: fmt(toMatchTime(r.time, false)) })),
+                          ...timelineRows2.map(r => ({ parte: '2ª PARTE', accion: r.action, finalizacion: r.finalization, tiempo: r.time, tiempoMatch: fmt(toMatchTime(r.time, true)) }))
+                        ]
+                      };
+                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'timeline_data.json';
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }} style={{ background: '#f59e0b', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.3rem 0.8rem', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', boxShadow: '0 2px 6px rgba(0,0,0,0.3)' }}>
+                      EXPORTAR
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem' }}>
+                <div style={{ flex: 1, textAlign: 'center' }}>
+                  <div style={{ fontWeight: 700, fontSize: '1.5rem', color: '#ffffff', textDecoration: 'underline' }}>
+                    1ª PARTE
+                  </div>
+                  {timelineRows.length > 2 && (
+                    <button onClick={() => setShowAllRows1(!showAllRows1)} style={{ background: '#6366f1', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.2rem 0.6rem', fontWeight: 700, fontSize: '0.7rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', marginTop: '0.3rem' }}>
+                      {showAllRows1 ? 'Mostrar menos' : `Ver todas (${timelineRows.length})`}
+                    </button>
+                  )}
+                  <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.5rem', tableLayout: 'fixed' }}>
+                    <colgroup>
+                      <col style={{ width: '35%' }} />
+                      <col style={{ width: '35%' }} />
+                      <col style={{ width: '30%' }} />
+                    </colgroup>
+                    <tbody>
+                      {(showAllRows1 ? timelineRows : timelineRows.slice(-2)).map((row, idx) => {
+                        const realIdx = showAllRows1 ? idx : timelineRows.length - 2 + idx;
+                        return (
+                        <tr key={realIdx}>
+                          <td style={{ padding: '0.1rem 0.2rem', border: '1px solid var(--border-subtle)' }}>
+                            <select value={row.action} onChange={(e) => {
+                              setTimelineRows(prev => {
+                                let updated = prev.map((r, i) => i === realIdx ? { ...r, action: e.target.value, time: e.target.value !== '' && r.time == null ? timelineTime : r.time } : r);
+                                if (e.target.value === 'FIN 1ª PARTE' || e.target.value === 'FIN 2ª PARTE') {
+                                  updated = updated.filter((r, i) => i <= realIdx || r.action !== '');
+                                } else if (e.target.value !== '' && !updated.some(r => r.action === '')) {
+                                  updated.push({ action: '', finalization: '-', time: null });
+                                }
+                                return updated;
+                              });
+                            }} style={{ width: '100%', background: '#1e293b', color: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.1rem 0.2rem', fontWeight: 600, fontSize: '0.7rem', fontFamily: 'Inter, sans-serif', cursor: 'pointer' }}>
+                              <option value="">Seleccionar acción...</option>
+                              {['ON PROPIO','OFF PROPIO','ON RIVAL','OFF RIVAL','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON NEUTRO','OFF NEUTRO','PÉRDIDAS','FALTAS PROPIAS','FALTAS RIVAL','INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE'].map(a => (
+                                <option key={a} value={a}>{a}</option>
+                              ))}
+                            </select>
+                          </td>
+                           <td style={{ padding: '0.1rem 0.2rem', border: '1px solid var(--border-subtle)' }}>
+                            <select value={row.finalization} onChange={(e) => {
+                              const val = e.target.value;
+                              setTimelineRows(prev => {
+                                let updated = prev.map((r, i) => i === realIdx ? { ...r, finalization: val } : r);
+                                if (val !== '' && updated[realIdx].action !== '' && !isFinMarker(updated[realIdx].action)) {
+                                  updated.push({ action: '', finalization: '-', time: null });
+                                }
+                                return updated;
+                              });
+                            }} style={{ width: '100%', background: '#1e293b', color: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.1rem 0.2rem', fontWeight: 600, fontSize: '0.7rem', fontFamily: 'Inter, sans-serif', cursor: 'pointer' }}>
+                              <option value="-">-</option>
+                              {['OCASION','FUERA','BLOCAJE','FINAL+BLOCA','FINAL+DESP','FINAL+FUERA','DESPEJE DEFENSA','DESPEJE PORTERO','SAQUE DE ESQUINA','GOL','GOL RIVAL','PENAL + FUERA','PENAL + GOL','PENAL + GOL RIVAL','INFRACCION'].map(f => (
+                                <option key={f} value={f}>{f}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td style={{ padding: '0.1rem 0.2rem', border: '1px solid var(--border-subtle)', background: '#1e293b', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem' }}>
+                            <span onClick={() => { if (row.time != null && timelineVideoRef.current) { timelineVideoRef.current.currentTime = row.time; } }} style={{ color: '#60a5fa', fontWeight: 700, fontSize: '0.85rem', fontFamily: 'var(--font-mono)', cursor: row.time != null ? 'pointer' : 'default', textDecoration: row.time != null ? 'underline' : 'none' }}>
+                              {row.time != null ? String(Math.floor(row.time / 60)).padStart(2, '0') + ':' + String(row.time % 60).padStart(2, '0') : '--:--'}
+                            </span>
+                            <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.85rem', fontFamily: 'var(--font-mono)' }}>
+                              {row.time != null && fin1Time != null ? (() => {
+                                const elapsed = Math.max(0, row.time - fin1Time);
+                                return String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
+                              })() : '--:--'}
+                            </span>
+                            {timelineRows.length > 0 && (
+                              <button onClick={() => {
+                                const updated = timelineRows.filter((_, i) => i !== realIdx);
+                                setTimelineRows(updated);
+                              }} style={{ background: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '4px', width: '20px', height: '20px', fontSize: '0.7rem', fontWeight: 900, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                ✕
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                        );
+                      })}
+                    </tbody>
+                    </table>
+                  </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '1.5rem', color: '#ffffff', textDecoration: 'underline' }}>
+                    2ª PARTE
+                  </div>
+                  {timelineRows2.length > 2 && (
+                    <button onClick={() => setShowAllRows2(!showAllRows2)} style={{ background: '#6366f1', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.2rem 0.6rem', fontWeight: 700, fontSize: '0.7rem', cursor: 'pointer', fontFamily: 'Inter, sans-serif', marginTop: '0.3rem' }}>
+                      {showAllRows2 ? 'Mostrar menos' : `Ver todas (${timelineRows2.length})`}
+                    </button>
+                  )}
+                  <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.5rem', tableLayout: 'fixed' }}>
+                    <colgroup>
+                      <col style={{ width: '35%' }} />
+                      <col style={{ width: '35%' }} />
+                      <col style={{ width: '30%' }} />
+                    </colgroup>
+                    <tbody>
+                      {(showAllRows2 ? timelineRows2 : timelineRows2.slice(-2)).map((row, idx) => {
+                        const realIdx = showAllRows2 ? idx : timelineRows2.length - 2 + idx;
+                        return (
+                          <tr key={realIdx}>
+                            <td style={{ padding: '0.1rem 0.2rem', border: '1px solid var(--border-subtle)' }}>
+                              <select value={row.action} onChange={(e) => {
+                                setTimelineRows2(prev => {
+                                  let updated = prev.map((r, i) => i === realIdx ? { ...r, action: e.target.value, time: e.target.value !== '' && r.time == null ? timelineTime : r.time } : r);
+                                  if (e.target.value === 'FIN 2ª PARTE') {
+                                    updated = updated.filter((r, i) => i <= realIdx || r.action !== '');
+                                  } else if (e.target.value !== '' && !updated.some(r => r.action === '')) {
+                                    updated.push({ action: '', finalization: '-', time: null });
+                                  }
+                                  return updated;
+                                });
+                              }} style={{ width: '100%', background: '#1e293b', color: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.1rem 0.2rem', fontWeight: 600, fontSize: '0.7rem', fontFamily: 'Inter, sans-serif', cursor: 'pointer' }}>
+                                <option value="">Seleccionar acción...</option>
+                                {['ON PROPIO','OFF PROPIO','ON RIVAL','OFF RIVAL','TIRO AREA','TIRO DERECHA','TIRO IZQUIERDA','TIRO FRONTAL','CENTRO DERECHA','CENTRO IZQUIERDA','FALTA DERECHA','FALTA IZQUIERDA','FALTA FRONTAL','CORNER IZQUIERDA','CORNER DERECHA','RIVAL TIRO DERECHA','RIVAL TIRO AREA','RIVAL TIRO IZQUIERDA','RIVAL TIRO FRONTAL','RIVAL CENTRO DERECHA','RIVAL CENTRO IZQUIERDA','RIVAL FALTA DERECHA','RIVAL FALTA IZQUIERDA','RIVAL FALTA FRONTAL','RIVAL CORNER IZQUIERDA','RIVAL CORNER DERECHA','INICIO PROPIO','INICIO RIVAL','ON NEUTRO','OFF NEUTRO','PÉRDIDAS','FALTAS PROPIAS','FALTAS RIVAL','INICIO 1ª PARTE','FIN 1ª PARTE','INICIO 2ª PARTE','FIN 2ª PARTE'].map(a => (
+                                  <option key={a} value={a}>{a}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td style={{ padding: '0.1rem 0.2rem', border: '1px solid var(--border-subtle)' }}>
+                              <select value={row.finalization} onChange={(e) => {
+                                const val = e.target.value;
+                                setTimelineRows2(prev => {
+                                  let updated = prev.map((r, i) => i === realIdx ? { ...r, finalization: val } : r);
+                                  if (val !== '' && updated[realIdx].action !== '' && !isFinMarker(updated[realIdx].action)) {
+                                    updated.push({ action: '', finalization: '-', time: null });
+                                  }
+                                  return updated;
+                                });
+                              }} style={{ width: '100%', background: '#1e293b', color: '#ffffff', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '0.1rem 0.2rem', fontWeight: 600, fontSize: '0.7rem', fontFamily: 'Inter, sans-serif', cursor: 'pointer' }}>
+                                <option value="-">-</option>
+                                {['OCASION','FUERA','BLOCAJE','FINAL+BLOCA','FINAL+DESP','FINAL+FUERA','DESPEJE DEFENSA','DESPEJE PORTERO','SAQUE DE ESQUINA','GOL','GOL RIVAL','PENAL + FUERA','PENAL + GOL','PENAL + GOL RIVAL','INFRACCION'].map(f => (
+                                  <option key={f} value={f}>{f}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td style={{ padding: '0.1rem 0.2rem', border: '1px solid var(--border-subtle)', background: '#1e293b', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem' }}>
+                              <span onClick={() => { if (row.time != null && timelineVideoRef.current) { timelineVideoRef.current.currentTime = row.time; } }} style={{ color: '#60a5fa', fontWeight: 700, fontSize: '0.85rem', fontFamily: 'var(--font-mono)', cursor: row.time != null ? 'pointer' : 'default', textDecoration: row.time != null ? 'underline' : 'none' }}>
+                                {row.time != null ? String(Math.floor(row.time / 60)).padStart(2, '0') + ':' + String(row.time % 60).padStart(2, '0') : '--:--'}
+                              </span>
+                              <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '0.85rem', fontFamily: 'var(--font-mono)' }}>
+                                {row.time != null && fin1Time != null && inicio2Time != null && fin1EndTime != null ? (() => {
+                                  const descanso = inicio2Time - fin1EndTime;
+                                  const elapsed = Math.max(0, row.time - descanso - fin1Time);
+                                  return String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
+                                })() : '--:--'}
+                              </span>
+                              <button onClick={() => {
+                                setTimelineRows2(prev => prev.filter((_, i) => i !== realIdx));
+                              }} style={{ background: '#ef4444', color: '#ffffff', border: 'none', borderRadius: '4px', width: '20px', height: '20px', fontSize: '0.7rem', fontWeight: 900, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                ✕
+                              </button>
+                            </td>
+                          </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <label style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '300px',
+                height: '150px',
+                border: '2px dashed var(--border-subtle)',
+                borderRadius: '12px',
+                cursor: 'pointer',
+                color: '#94a3b8',
+                fontSize: '1rem',
+                gap: '0.5rem',
+                transition: 'border-color 0.2s'
+              }}>
+                <span style={{ fontSize: '2rem' }}>+</span>
+                <span>Seleccionar video</span>
+                <input
+                  type="file"
+                  style={{ display: 'none' }}
+                  accept="video/*"
+                  onChange={(e) => {
+                    const file = e.target.files[0];
+                    if (file) setTimelineVideo(file);
+                  }}
+                />
+              </label>
+            )}
+          </div>
+        </main>
       </div>
     );
   }
@@ -5454,7 +6109,7 @@ const minutosPorJornada = [];
                 <span style={{ fontSize: ['videos', 'posesion'].includes(activeTab) ? '1.8rem' : '1.2rem', fontWeight: 700, color: (activeTab === 'datos' || activeTab === 'posesion') ? '#000000' : '#ffffff', background: (activeTab === 'datos' || activeTab === 'posesion') ? '#ffffff' : 'var(--bg-secondary)', border: (activeTab === 'datos' || activeTab === 'posesion') ? '1px solid var(--border-subtle)' : 'none', padding: '0.3rem 0.8rem', borderRadius: 'var(--radius-full)' }}>
                   {activeTab === 'videos' ? 'CORTES DE VÍDEO' : activeTab === 'posesion' ? 'POSESIÓN' : `JORNADA ${currentMatch.matchday}`}
                 </span>
-                {activeTab === 'acciones' && (
+                {(activeTab === 'acciones' || activeTab === 'tomadatos') && (
                   <button
                     onClick={togglePauseTimers}
                     style={{
@@ -5475,8 +6130,47 @@ const minutosPorJornada = [];
                     {timersPausados ? 'CONTINUAR' : 'PAUSE'}
                   </button>
                 )}
+                {activeTab === 'tomadatos' && (
+                  <>
+                    <input
+                      ref={tomadatosVideoInputRef}
+                      type="file"
+                      accept="video/*"
+                      onChange={handleVideoFileSelected}
+                      style={{ display: 'none' }}
+                    />
+                    <button
+                      onClick={() => { if (tomadatosVideoInputRef.current) tomadatosVideoInputRef.current.click(); }}
+                      title="Cargar el vídeo del partido desde un archivo local"
+                      style={{
+                        background: '#0284c7',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: '0.75rem',
+                        padding: '0.3rem 0.8rem',
+                        borderRadius: 'var(--radius-full)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                        minWidth: '80px',
+                        textAlign: 'center',
+                        cursor: 'pointer',
+                        border: 'none'
+                      }}
+                    >
+                      {videoFileName ? 'CAMBIAR VÍDEO' : 'AGREGAR VÍDEO'}
+                    </button>
+                    {videoUrl && !tomadatosVideoVisible && (
+                      <button
+                        onClick={() => setTomadatosVideoVisible(true)}
+                        style={{ background: '#38bdf8', color: '#0f172a', fontWeight: 800, fontSize: '0.65rem', padding: '0.3rem 0.6rem', borderRadius: 'var(--radius-full)', textTransform: 'uppercase', cursor: 'pointer', border: 'none' }}
+                      >
+                        VER VÍDEO
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
-              {activeTab === 'acciones' && (
+              {(activeTab === 'acciones' || activeTab === 'tomadatos') && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
                   {editingTimer ? (
                     <EditorTiempo
@@ -5633,8 +6327,79 @@ const minutosPorJornada = [];
               )}
             </div>
 
+            {/* Vídeo flotante de PANTALLA: se mueve arrastrando la barra
+                superior o el propio vídeo, y se redimensiona desde la
+                esquina inferior derecha. Se mantiene montado al cambiar de
+                hoja (solo se oculta) para que siga reproduciéndose. */}
+            {videoUrl && (
+              <div
+                style={{
+                  position: 'fixed',
+                  top: `${tomadatosVideoPos.y}px`,
+                  left: `${tomadatosVideoPos.x}px`,
+                  zIndex: 1500,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  background: 'var(--bg-card)',
+                  border: '1px solid #38bdf8',
+                  borderRadius: '14px',
+                  padding: '6px',
+                  boxShadow: '0 14px 36px rgba(0,0,0,0.75)',
+                  visibility: activeTab === 'tomadatos' && tomadatosVideoVisible ? 'visible' : 'hidden',
+                  pointerEvents: activeTab === 'tomadatos' && tomadatosVideoVisible ? 'auto' : 'none'
+                }}
+              >
+                <div
+                  onPointerDown={(e) => iniciarMovimientoVideoTomadatos(e, false)}
+                  title="Arrastra para mover el vídeo por la pantalla"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', padding: '0.2rem 0.4rem 0.5rem', cursor: 'grab', touchAction: 'none' }}
+                >
+                  <span style={{ color: '#38bdf8', fontWeight: 800, fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    ⠿ VÍDEO · ARRASTRA PARA MOVER
+                  </span>
+                  <button
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => setTomadatosVideoVisible(false)}
+                    style={{ background: '#64748b', color: '#ffffff', fontWeight: 800, fontSize: '0.65rem', padding: '0.25rem 0.55rem', borderRadius: 'var(--radius-full)', cursor: 'pointer' }}
+                  >
+                    OCULTAR
+                  </button>
+                </div>
+                <div style={{ position: 'relative', width: `${tomadatosVideoAncho}px`, maxWidth: '100%', padding: '0 8px 8px 0' }}>
+                  <video
+                    ref={tomadatosVideoRef}
+                    src={videoUrl}
+                    controls
+                    onTimeUpdate={(e) => sincronizarRelojVideo(e.currentTarget)}
+                    onPlay={(e) => reiniciarRelojVideo(e.currentTarget)}
+                    onSeeked={(e) => reiniciarRelojVideo(e.currentTarget)}
+                    onPointerDown={(e) => iniciarMovimientoVideoTomadatos(e, true)}
+                    onClickCapture={(e) => {
+                      if (suprimirClickVideoRef.current) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        suprimirClickVideoRef.current = false;
+                        return;
+                      }
+                      const r = e.currentTarget.getBoundingClientRect();
+                      if (e.clientY < r.bottom - 48) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    }}
+                    style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '12px', background: '#000000', cursor: 'grab' }}
+                  />
+                  <div
+                    onPointerDown={iniciarResizeVideoTomadatos}
+                    title="Arrastra para agrandar o reducir el vídeo"
+                    style={{ position: 'absolute', right: 0, bottom: 0, width: '18px', height: '18px', background: '#38bdf8', border: '2px solid #0f172a', borderRadius: '4px', cursor: 'nwse-resize', touchAction: 'none', boxShadow: '0 0 8px rgba(0,0,0,0.7)' }}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Hoja en blanco para construir */}
-            {activeTab === 'acciones' && (
+            {(activeTab === 'acciones' || activeTab === 'tomadatos') && (
 <div style={{
                   background: 'var(--bg-card)',
                   border: '1px solid var(--border-subtle)',
@@ -6979,6 +7744,32 @@ const minutosPorJornada = [];
                 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.4rem', flexWrap: 'nowrap', position: 'relative', top: '1.8rem' }}>
+          {activeTab === 'tomadatos' ? (
+            <>
+              <button
+                onClick={() => reproducirVideoVelocidad(1)}
+                title="x1 — reproducir el vídeo a velocidad 1 y contar a ritmo normal"
+                style={{ background: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap', letterSpacing: '0.02em', opacity: timerSpeedMultiplier !== 1 ? 0.35 : 1 }}
+              >
+                x1
+              </button>
+              <button
+                onClick={() => reproducirVideoVelocidad(2)}
+                title="x2 — reproduce el vídeo a velocidad 2x y duplica el ritmo de los contadores"
+                style={{ background: timerSpeedMultiplier === 2 ? '#16a34a' : '#a855f7', color: '#fff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap', letterSpacing: '0.04em', opacity: timerSpeedMultiplier === 2 ? 1 : 0.35 }}
+              >
+                x2
+              </button>
+              <button
+                onClick={() => reproducirVideoVelocidad(3)}
+                title="x3 — reproduce el vídeo a velocidad 3x y triplica el ritmo de los contadores"
+                style={{ background: '#eab308', color: '#0f172a', border: 'none', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap', letterSpacing: '0.04em', opacity: timerSpeedMultiplier === 3 ? 1 : 0.35 }}
+              >
+                x3
+              </button>
+            </>
+          ) : (
+          <>
           <button
             onClick={() => guardarCopiaLocal()}
             title="Guarda una copia del partido en este dispositivo (funciona sin internet)"
@@ -7001,6 +7792,8 @@ const minutosPorJornada = [];
           >
             IMPORTAR
           </button>
+          </>
+          )}
         </div>
                     </div>
                   <button
