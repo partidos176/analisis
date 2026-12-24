@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+﻿import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { auth, db, onAuthStateChanged, signOut, ref, set, push, onValue, update, remove, get } from './firebase';
 import { guardarAudioNota, borrarAudioNota, limpiarAudiosAntiguos, DIAS_RETENCION_AUDIO } from './persistencia';
 import Login from './components/Login';
@@ -467,9 +467,6 @@ export default function App() {
     const alCambiar = () => {
       const fs = document.fullscreenElement;
       setFsActivo(!!fs);
-      if (fs && videoRef.current && contenedorVideoRef.current && fs === videoRef.current) {
-        contenedorVideoRef.current.requestFullscreen().catch(() => {});
-      }
     };
     document.addEventListener('fullscreenchange', alCambiar);
     return () => document.removeEventListener('fullscreenchange', alCambiar);
@@ -849,6 +846,7 @@ export default function App() {
   const contenedorVideoRef = useRef(null);
   // ── Hoja PANTALLA: vídeo flotante y velocidades de tagueo ─────────────────
   const tomadatosVideoRef = useRef(null);
+  const tomadatosPanelRef = useRef(null);
   const tomadatosVideoInputRef = useRef(null);
   const [tomadatosVideoVisible, setTomadatosVideoVisible] = useState(true);
   const [tomadatosVideoAncho, setTomadatosVideoAncho] = useState(480);
@@ -2943,7 +2941,6 @@ export default function App() {
           <button className="btn-sm btn-secondary app-back-btn" onClick={() => setVista('menu')}>&#8592;</button>
           <nav className="app-tabs">
             <button className="tab-btn active">TIMELINE</button>
-            <button className="tab-btn" onClick={() => { setVista('analisis'); setActiveTab('tomadatos'); }}>PANTALLA</button>
           </nav>
           <div className="app-header-actions">
             <button
@@ -6333,6 +6330,7 @@ const minutosPorJornada = [];
                 hoja (solo se oculta) para que siga reproduciéndose. */}
             {videoUrl && (
               <div
+                ref={tomadatosPanelRef}
                 style={{
                   position: 'fixed',
                   top: `${tomadatosVideoPos.y}px`,
@@ -6346,30 +6344,43 @@ const minutosPorJornada = [];
                   padding: '6px',
                   boxShadow: '0 14px 36px rgba(0,0,0,0.75)',
                   visibility: activeTab === 'tomadatos' && tomadatosVideoVisible ? 'visible' : 'hidden',
-                  pointerEvents: activeTab === 'tomadatos' && tomadatosVideoVisible ? 'auto' : 'none'
+                  pointerEvents: activeTab === 'tomadatos' && tomadatosVideoVisible ? 'auto' : 'none',
+                  ...(fsActivo && tomadatosPanelRef.current && document.fullscreenElement === tomadatosPanelRef.current ? { top: 0, left: 0, width: '100vw', height: '100vh', justifyContent: 'center', alignItems: 'center', background: '#000', border: 'none', borderRadius: 0, padding: '8px' } : {})
                 }}
               >
                 <div
                   onPointerDown={(e) => iniciarMovimientoVideoTomadatos(e, false)}
                   title="Arrastra para mover el vídeo por la pantalla"
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', padding: '0.2rem 0.4rem 0.5rem', cursor: 'grab', touchAction: 'none' }}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '1rem', padding: '0.2rem 0.4rem 0.5rem', cursor: 'grab', touchAction: 'none' }}
                 >
-                  <span style={{ color: '#38bdf8', fontWeight: 800, fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    ⠿ VÍDEO · ARRASTRA PARA MOVER
-                  </span>
-                  <button
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => setTomadatosVideoVisible(false)}
-                    style={{ background: '#64748b', color: '#ffffff', fontWeight: 800, fontSize: '0.65rem', padding: '0.25rem 0.55rem', borderRadius: 'var(--radius-full)', cursor: 'pointer' }}
-                  >
-                    OCULTAR
-                  </button>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => {
+                        const el = tomadatosPanelRef.current;
+                        if (!el) return;
+                        if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); }
+                        else if (el.requestFullscreen) { el.requestFullscreen().catch(() => {}); }
+                      }}
+                      style={{ background: '#0284c7', color: '#ffffff', fontWeight: 800, fontSize: '0.65rem', padding: '0.25rem 0.55rem', borderRadius: 'var(--radius-full)', cursor: 'pointer' }}
+                    >
+                      {fsActivo ? 'SALIR' : 'FULL'}
+                    </button>
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setTomadatosVideoVisible(false)}
+                      style={{ background: '#64748b', color: '#ffffff', fontWeight: 800, fontSize: '0.65rem', padding: '0.25rem 0.55rem', borderRadius: 'var(--radius-full)', cursor: 'pointer' }}
+                    >
+                      OCULTAR
+                    </button>
+                  </div>
                 </div>
-                <div style={{ position: 'relative', width: `${tomadatosVideoAncho}px`, maxWidth: '100%', padding: '0 8px 8px 0' }}>
+                <div style={{ position: 'relative', width: (fsActivo && tomadatosPanelRef.current && document.fullscreenElement === tomadatosPanelRef.current) ? '96vw' : `${tomadatosVideoAncho}px`, maxWidth: (fsActivo && tomadatosPanelRef.current && document.fullscreenElement === tomadatosPanelRef.current) ? '96vw' : '100%', padding: '0 8px 8px 0' }}>
                   <video
                     ref={tomadatosVideoRef}
                     src={videoUrl}
                     controls
+                    controlsList="nofullscreen"
                     onTimeUpdate={(e) => sincronizarRelojVideo(e.currentTarget)}
                     onPlay={(e) => reiniciarRelojVideo(e.currentTarget)}
                     onSeeked={(e) => reiniciarRelojVideo(e.currentTarget)}
@@ -6394,6 +6405,19 @@ const minutosPorJornada = [];
                     title="Arrastra para agrandar o reducir el vídeo"
                     style={{ position: 'absolute', right: 0, bottom: 0, width: '18px', height: '18px', background: '#38bdf8', border: '2px solid #0f172a', borderRadius: '4px', cursor: 'nwse-resize', touchAction: 'none', boxShadow: '0 0 8px rgba(0,0,0,0.7)' }}
                   />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', padding: (fsActivo && tomadatosPanelRef.current && document.fullscreenElement === tomadatosPanelRef.current) ? '0.5rem 0.4rem 4.5rem' : '0.5rem 0.4rem 0.2rem', flexWrap: 'wrap' }}>
+                  <button onClick={() => reproducirVideoVelocidad(1)} title="x1" style={{ background: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', opacity: timerSpeedMultiplier !== 1 ? 0.35 : 1 }}>x1</button>
+                  <button onClick={() => reproducirVideoVelocidad(2)} title="x2" style={{ background: timerSpeedMultiplier === 2 ? '#16a34a' : '#a855f7', color: '#fff', border: 'none', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', opacity: timerSpeedMultiplier === 2 ? 1 : 0.35 }}>x2</button>
+                  <button onClick={() => reproducirVideoVelocidad(3)} title="x3" style={{ background: '#eab308', color: '#0f172a', border: 'none', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer', opacity: timerSpeedMultiplier === 3 ? 1 : 0.35 }}>x3</button>
+                  {(fsActivo && tomadatosPanelRef.current && document.fullscreenElement === tomadatosPanelRef.current) && (
+                    <>
+                      <button onClick={() => { if (onRivalCount > offRivalCount) { setIgualarAviso(true); setTimeout(() => setIgualarAviso(false), 2500); return; } if (logAction('ON RIVAL')) { setFromRival(true); setOnRivalCount(onRivalCount + 1); } }} style={{ background: '#6b7280', color: '#ffffff', border: onRivalCount > offRivalCount ? '2px solid #ffffff' : '2px solid transparent', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: onRivalCount > offRivalCount ? '0 0 0 2px #6b7280, 0 0 12px rgba(107,114,128,0.9)' : 'none', opacity: onRivalCount > offRivalCount ? 1 : 0.75 }}>ON RIVAL <span style={{ background: '#ffffff', color: '#6b7280', borderRadius: '8px', padding: '0.05rem 0.35rem', fontSize: '0.72rem', minWidth: '18px', textAlign: 'center' }}>{onRivalCount}</span></button>
+                      <button onClick={() => { if (offRivalCount >= onRivalCount) { setIgualarAviso(true); setTimeout(() => setIgualarAviso(false), 2500); return; } if (logAction('OFF RIVAL')) { setFromRival(true); setOffRivalCount(offRivalCount + 1); } }} style={{ background: '#6b7280', color: '#ffffff', border: (onRivalCount > 0 && onRivalCount === offRivalCount) ? '2px solid #ffffff' : '2px solid transparent', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: (onRivalCount > 0 && onRivalCount === offRivalCount) ? '0 0 0 2px #6b7280, 0 0 12px rgba(107,114,128,0.9)' : 'none', opacity: (onRivalCount > offRivalCount) ? 0.75 : 1 }}>OFF RIVAL <span style={{ background: '#ffffff', color: '#6b7280', borderRadius: '8px', padding: '0.05rem 0.35rem', fontSize: '0.72rem', minWidth: '18px', textAlign: 'center' }}>{offRivalCount}</span></button>
+                      <button onClick={() => { if (onNeutroCount > offNeutroCount) { setIgualarAviso(true); setTimeout(() => setIgualarAviso(false), 2500); return; } if (logAction('ON PROPIO')) { setOnNeutroCount(onNeutroCount + 1); } }} style={{ background: '#f97316', color: '#ffffff', border: onNeutroCount > offNeutroCount ? '2px solid #ffffff' : '2px solid transparent', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: onNeutroCount > offNeutroCount ? '0 0 0 2px #f97316, 0 0 12px rgba(249,115,22,0.9)' : 'none', opacity: onNeutroCount > offNeutroCount ? 1 : 0.75 }}>ON PROPIO <span style={{ background: '#ffffff', color: '#f97316', borderRadius: '8px', padding: '0.05rem 0.35rem', fontSize: '0.72rem', minWidth: '18px', textAlign: 'center' }}>{onNeutroCount}</span></button>
+                      <button onClick={() => { if (offNeutroCount >= onNeutroCount) { setIgualarAviso(true); setTimeout(() => setIgualarAviso(false), 2500); return; } if (logAction('OFF PROPIO')) { setOffNeutroCount(offNeutroCount + 1); } }} style={{ background: '#f97316', color: '#ffffff', border: (onNeutroCount > 0 && onNeutroCount === offNeutroCount) ? '2px solid #ffffff' : '2px solid transparent', borderRadius: '6px', padding: '0.45rem 0.7rem', fontWeight: 800, fontSize: '0.72rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', boxShadow: (onNeutroCount > 0 && onNeutroCount === offNeutroCount) ? '0 0 0 2px #f97316, 0 0 12px rgba(249,115,22,0.9)' : 'none', opacity: (onNeutroCount > offNeutroCount) ? 0.75 : 1 }}>OFF PROPIO <span style={{ background: '#ffffff', color: '#f97316', borderRadius: '8px', padding: '0.05rem 0.35rem', fontSize: '0.72rem', minWidth: '18px', textAlign: 'center' }}>{offNeutroCount}</span></button>
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -8000,10 +8024,18 @@ const minutosPorJornada = [];
                   {videoUrl && (
                     <div id="video-container" ref={contenedorVideoRef} className="video-contenedor" style={{ position: 'relative', width: '100%', maxWidth: '900px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
                       <div className="video-marco" style={{ position: 'relative', width: '100%' }}>
+                      {fsActivo && (
+                        <div style={{ position: 'absolute', bottom: '150px', left: '50%', transform: 'translateX(-50%)', zIndex: 50, display: 'flex', gap: '0.5rem' }}>
+                          <button onClick={() => { const v = videoRef.current; if (v) { try { v.playbackRate = 1; } catch(_){} const p=v.play(); if(p&&p.catch) p.catch(()=>{}); } }} title="x1" style={{ background: '#dc2626', color: '#ffffff', border: 'none', borderRadius: '6px', padding: '0.6rem 1rem', fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}>x1</button>
+                          <button onClick={() => { const v = videoRef.current; if (v) { try { v.playbackRate = 2; } catch(_){} const p=v.play(); if(p&&p.catch) p.catch(()=>{}); } }} title="x2" style={{ background: '#a855f7', color: '#fff', border: 'none', borderRadius: '6px', padding: '0.6rem 1rem', fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}>x2</button>
+                          <button onClick={() => { const v = videoRef.current; if (v) { try { v.playbackRate = 3; } catch(_){} const p=v.play(); if(p&&p.catch) p.catch(()=>{}); } }} title="x3" style={{ background: '#eab308', color: '#0f172a', border: 'none', borderRadius: '6px', padding: '0.6rem 1rem', fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}>x3</button>
+                        </div>
+                      )}
                       <video
                         ref={videoRef}
                         src={videoUrl}
                         controls
+                        controlsList="nofullscreen"
                         onTimeUpdate={(e) => setVideoCurrentTime(e.target.currentTime)}
                         style={{
                           display: 'block',
