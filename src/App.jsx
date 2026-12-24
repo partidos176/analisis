@@ -9985,67 +9985,53 @@ const minutosPorJornada = [];
                     const totEfec = vals.reduce((s, v) => s + v.efec, 0);
                     const totOwn = vals.reduce((s, v) => s + v.own, 0);
                     const totRival = vals.reduce((s, v) => s + v.rival, 0);
-                    const bloques = [
-                      { label: '0-15', ini: 0, fin: 900 },
-                      { label: '16-30', ini: 900, fin: 1800 },
-                      { label: '31-45', ini: 1800, fin: 2700 },
-                      { label: '46-60', ini: 2700, fin: 3600 },
-                      { label: '61-75', ini: 3600, fin: 4500 },
-                      { label: '76-90', ini: 4500, fin: 5400 },
-                    ];
-                    const eventos2 = log.filter(e => e && e.time && (e.name === 'ON PROPIO' || e.name === 'OFF PROPIO' || e.name === 'ON RIVAL' || e.name === 'OFF RIVAL')).map(e => ({ ...e, secs: parseTime(e.time) })).sort((a, b) => a.secs - b.secs);
-                    let ownStart2 = null, rivStart2 = null;
-                    const ownInt = [], rivInt = [];
-                    eventos2.forEach(e => {
-                      if (e.name === 'ON PROPIO') ownStart2 = e.secs;
-                      else if (e.name === 'OFF PROPIO' && ownStart2 !== null) { ownInt.push([ownStart2, e.secs]); ownStart2 = null; }
-                      else if (e.name === 'ON RIVAL') rivStart2 = e.secs;
-                      else if (e.name === 'OFF RIVAL' && rivStart2 !== null) { rivInt.push([rivStart2, e.secs]); rivStart2 = null; }
-                    });
-                    const finMatch = timerSeconds || 5400;
-                    if (ownStart2 !== null) ownInt.push([ownStart2, finMatch]);
-                    if (rivStart2 !== null) rivInt.push([rivStart2, finMatch]);
+                    const calcIntervalosPeriodo = (pObj) => {
+                      const ini = parseTime(pObj.start.time);
+                      const fin = pObj.end ? parseTime(pObj.end.time) : timerSeconds;
+                      const evs = log.filter(e => e && e.time && (e.name === 'ON PROPIO' || e.name === 'OFF PROPIO' || e.name === 'ON RIVAL' || e.name === 'OFF RIVAL')).map(e => ({ ...e, secs: parseTime(e.time) })).filter(e => e.secs >= ini && e.secs <= fin).sort((a, b) => a.secs - b.secs);
+                      let ownStart = null, rivStart = null; const ownInt = [], rivInt = [];
+                      evs.forEach(e => {
+                        if (e.name === 'ON PROPIO') ownStart = e.secs;
+                        else if (e.name === 'OFF PROPIO' && ownStart !== null) { ownInt.push([ownStart, e.secs]); ownStart = null; }
+                        else if (e.name === 'ON RIVAL') rivStart = e.secs;
+                        else if (e.name === 'OFF RIVAL' && rivStart !== null) { rivInt.push([rivStart, e.secs]); rivStart = null; }
+                      });
+                      if (ownStart !== null) ownInt.push([ownStart, fin]);
+                      if (rivStart !== null) rivInt.push([rivStart, fin]);
+                      return { ini, fin, ownInt, rivInt };
+                    };
                     const solape = (intervals, bIni, bFin) => { let s = 0; intervals.forEach(([a, b]) => { s += Math.max(0, Math.min(b, bFin) - Math.max(a, bIni)); }); return s; };
-                    const filasBloques = bloques.map(b => {
-                      const o = solape(ownInt, b.ini, b.fin);
-                      const r = solape(rivInt, b.ini, b.fin);
-                      const real = Math.max(0, Math.min(b.fin, finMatch) - b.ini);
-                      const efec = o + r;
-                      return { label: b.label, real, efec, own: o, rival: r, neutro: Math.max(0, real - efec), total: false, sub: true };
-                    });
                     const rows = [];
                     if (vals.length > 0) {
-                      const finPrimera = vals[0].real;
-                      const mkBloque = (label, ini, fin) => {
-                        const f = Math.min(fin, finPrimera);
-                        const o = solape(ownInt, ini, f);
-                        const r = solape(rivInt, ini, f);
-                        const real = Math.max(0, f - ini);
+                      const p1 = pds.find(p => p.start.name === '1ª PARTE');
+                      const mkBloque = (label, iniAbs, finAbs, ints) => {
+                        const f = Math.min(finAbs, ints.fin);
+                        const i0 = Math.max(iniAbs, ints.ini);
+                        const o = solape(ints.ownInt, i0, f);
+                        const r = solape(ints.rivInt, i0, f);
+                        const real = Math.max(0, f - i0);
                         const efec = o + r;
                         return { label, real, efec, own: o, rival: r, neutro: Math.max(0, real - efec), total: false, sub: true };
                       };
                       rows.push({ ...vals[0], total: false });
-                      rows.push(mkBloque('0-15 min.', 0, 900));
-                      rows.push(mkBloque('15-30 min.', 900, 1800));
-                      if (finPrimera > 1800) rows.push(mkBloque('30-45 min.', 1800, finPrimera));
+                      if (p1) {
+                        const ints1 = calcIntervalosPeriodo(p1);
+                        const s1 = ints1.ini;
+                        rows.push(mkBloque('0-15 min.', s1, s1 + 900, ints1));
+                        rows.push(mkBloque('15-30 min.', s1 + 900, s1 + 1800, ints1));
+                        rows.push(mkBloque('30-45 min.', s1 + 1800, ints1.fin, ints1));
+                      }
                       if (vals.length > 1) {
                         rows.push({ ...vals[1], total: false });
-                        const inicioSegunda = pds.length > 1 ? parseTime(pds[1].start.time) : finPrimera;
-                        const finSegunda = (pds.length > 1 && pds[1].end) ? parseTime(pds[1].end.time) : finMatch;
-                        const mkBloque2 = (label, ini, fin) => {
-                          const f = Math.min(fin, finSegunda);
-                          const o = solape(ownInt, ini, f);
-                          const r = solape(rivInt, ini, f);
-                          const real = Math.max(0, f - ini);
-                          const efec = o + r;
-                          return { label, real, efec, own: o, rival: r, neutro: Math.max(0, real - efec), total: false, sub: true };
-                        };
-                        rows.push(mkBloque2('45-60 min.', inicioSegunda, 3600));
-                        rows.push(mkBloque2('60-75 min.', 3600, 4500));
-                        rows.push(mkBloque2('75-90 min.', 4500, finSegunda));
+                        const p2 = pds.find(p => p.start.name === '2ª PARTE');
+                        if (p2) {
+                          const ints2 = calcIntervalosPeriodo(p2);
+                          const s2 = ints2.ini;
+                          rows.push(mkBloque('45-60 min.', s2, s2 + 900, ints2));
+                          rows.push(mkBloque('60-75 min.', s2 + 900, s2 + 1800, ints2));
+                          rows.push(mkBloque('75-90 min.', s2 + 1800, ints2.fin, ints2));
+                        }
                       }
-                    } else {
-                      filasBloques.forEach(b => rows.push(b));
                     }
                     rows.push({ label: 'TOTAL', real: totReal, efec: totEfec, own: totOwn, rival: totRival, neutro: Math.max(0, totReal - totEfec), total: true });
                     return (
