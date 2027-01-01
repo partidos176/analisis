@@ -7764,7 +7764,7 @@ const minutosPorJornada = [];
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '0.5rem',
-                  minWidth: '280px'
+                  minWidth: '320px'
                 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: '0.4rem', flexWrap: 'nowrap', position: 'relative', top: '1.8rem' }}>
@@ -7865,7 +7865,7 @@ const minutosPorJornada = [];
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '0.5rem',
-                    maxHeight: '500px',
+                    maxHeight: '600px',
                     overflowY: 'auto',
                     background: 'var(--bg-secondary)',
                     border: '1px solid var(--border-subtle)',
@@ -7996,8 +7996,20 @@ const minutosPorJornada = [];
                         </>
                       )}
                       {entry.type !== 'finalizacion' && (
-                        <span style={{ fontFamily: 'var(--font-mono)', color: entry.name.includes('RIVAL') ? '#ef4444' : '#38bdf8', fontWeight: 900, fontSize: '0.9rem' }}>
-                          {entry.time}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                          <span style={{ fontFamily: 'var(--font-mono)', color: entry.name.includes('RIVAL') ? '#ef4444' : '#38bdf8', fontWeight: 900, fontSize: '0.9rem' }}>
+                            {entry.time}
+                          </span>
+                          <button
+                            title="Eliminar acción"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              const newLog = actionLog.filter((x) => x !== entry);
+                              setActionLog(newLog);
+                              recomputeCountersFromLog(newLog);
+                            }}
+                            style={{ background: '#ef4444', color: '#fff', border: 'none', borderRadius: '4px', width: '22px', height: '20px', cursor: 'pointer', fontWeight: 900, fontSize: '0.75rem', padding: 0, lineHeight: '20px', textAlign: 'center' }}
+                          >&#10005;</button>
                         </span>
                       )}
                       </>

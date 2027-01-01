@@ -18,7 +18,7 @@ Al iniciar sesión se accede a un menú con tres modos:
 | Pestaña | Contenido |
 |---|---|
 | `ALINEACION` | Alineación 1-4-4-2, dorsales y jugadores. |
-| `ACCIONES` | Registro de acciones propias/rival, tiros, faltas, centros, córners, pérdidas, transiciones, goles, penaltis, saques, infracciones y ocasiones. Los botones `FALTAS PROPIAS` (debajo de `ON RIVAL`) y `FALTAS RIVAL` (debajo de `OFF RIVAL`) suman +1 al pulsarlos (registran la acción y guardan su contador con el partido). Incluye un botón `PAUSE`/`CONTINUAR` bajo la jornada para detener y reanudar los dos contadores de tiempo. Los botones laterales (tiro, centro y falta) se ordenan con `IZQUIERDA` encima de `DERECHA`, tanto en la columna propia como en la rival. |
+| `ACCIONES` | Registro de acciones propias/rival, tiros, faltas, centros, córners, pérdidas, transiciones, goles, penaltis, saques, infracciones y ocasiones. Los botones `FALTAS PROPIAS` (debajo de `ON RIVAL`) y `FALTAS RIVAL` (debajo de `OFF RIVAL`) suman +1 al pulsarlos (registran la acción y guardan su contador con el partido). Incluye un botón `PAUSE`/`CONTINUAR` bajo la jornada para detener y reanudar los dos contadores de tiempo. Los botones laterales (tiro, centro y falta) se ordenan con `IZQUIERDA` encima de `DERECHA`, tanto en la columna propia como en la rival. En el listado de acciones se puede eliminar tanto una acción como una finalización con el botón `×`, recalculando los contadores a partir del registro restante. |
 | `FINALIZACIONES` | Finalizaciones: fuera, blocaje, final a boca, final desde dentro, despejes, etc. Al elegir una finalización se vuelve a la hoja desde la que se abrió (PANTALLA o ACCIONES). |
 | `GOLES` | Listado de goles propios y rivales. |
 | `SUSTITUCIONES` | Cambios de jugadores. |
@@ -149,6 +149,7 @@ Publica `dist` y las reglas de `database.rules.json` (necesarias para que se gua
 
 ### Cambios importantes
 
+- **2027-01-01**: en el listado de la hoja `ACCIONES`, cada acción dispone de un botón `×` para eliminarla igual que las finalizaciones; al borrarla se recalculan los contadores desde `actionLog`.
 - **2027-01-01**: en el desplegable de acciones de la hoja `VÍDEOS`, las acciones propias aparecen primero y las del rival después, ordenadas alfabéticamente dentro de cada grupo (antes se mostraban en el orden de registro, mezcladas).
 - **2027-01-01**: selector de periodos en la hoja `DATOS` (`0-15`, `16-30`, `31-FIN 1ª PARTE`, `INICIO 2ª PARTE - 60`, `61-75`, `76-FIN 2ª PARTE`, además de `TODOS`). El filtrado se aplica antes de cruzar acciones con finalizaciones, y los minutos de la segunda parte se calculan relativos al marcador `INICIO 2ª PARTE` (lógica en `src/datosPeriodos.js`).
 
