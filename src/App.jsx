@@ -5,6 +5,7 @@ import Login from './components/Login';
 import html2canvas from 'html2canvas';
 import { loadFFmpeg, cutVideoSingle, cutVideoMultiple, isBrowserCutSupported } from './ffmpegCut';
 import { compositeVideoWithOverlay } from './compositeVideo';
+import { PERIODOS_DATOS, limitesPartesDatos, entryEnPeriodoDatos } from './datosPeriodos';
 import descargaImg from './descarga.png';
 import cardenesImg from './jugadores/cardenes.jpg';
 import ancorImg from './jugadores/ancor.jpg';
@@ -538,6 +539,7 @@ export default function App() {
   const [accionPorcentaje, setAccionPorcentaje] = useState('');
   const [partidoPeriodoAccion, setPartidoPeriodoAccion] = useState('');
   const [partidoPeriodoRival, setPartidoPeriodoRival] = useState('');
+  const [datosPeriodo, setDatosPeriodo] = useState('todos');
   const [filtroJornada, setFiltroJornada] = useState('');
   const [filtroRol, setFiltroRol] = useState('');
   const [filtroEncuentro, setFiltroEncuentro] = useState('');
@@ -8405,9 +8407,14 @@ const minutosPorJornada = [];
                     <option value="" style={{ color: '#ffffff' }}>Todas las acciones</option>
                     <option value="__varios__" style={{ color: '#ef4444' }}>VARIOS</option>
                     <option value="__notas__" style={{ color: '#eab308' }}>NOTAS</option>
-                    {[...new Set(actionLog.filter(e => e && e.time && e.type !== 'finalizacion' && !['1ª PARTE', '2ª PARTE', 'FIN', 'FIN 1ª PARTE', 'FIN 2ª PARTE', 'ON PROPIO', 'OFF PROPIO', 'ON RIVAL', 'OFF RIVAL', 'VARIOS'].includes(e.name)).map(e => e.name))].map(name => (
-                      <option key={name} value={name}>{name}</option>
-                    ))}
+                    {(() => {
+                      const nombresAccion = [...new Set(actionLog.filter(e => e && e.time && e.type !== 'finalizacion' && !['1ª PARTE', '2ª PARTE', 'FIN', 'FIN 1ª PARTE', 'FIN 2ª PARTE', 'ON PROPIO', 'OFF PROPIO', 'ON RIVAL', 'OFF RIVAL', 'VARIOS'].includes(e.name)).map(e => e.name))];
+                      const propias = nombresAccion.filter(n => !n.includes('RIVAL')).sort((a, b) => a.localeCompare(b, 'es'));
+                      const rivales = nombresAccion.filter(n => n.includes('RIVAL')).sort((a, b) => a.localeCompare(b, 'es'));
+                      return [...propias, ...rivales].map(name => (
+                        <option key={name} value={name}>{name}</option>
+                      ));
+                    })()}
                   </select>
                   {!videoUrl && (
                     <label style={{
@@ -9746,10 +9753,41 @@ const minutosPorJornada = [];
                   minHeight: '400px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '1.5rem',
+                  gap: '1rem',
                   background: '#ffffff',
                   borderRadius: '8px'
                 }}>
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.4rem',
+                    padding: '0.75rem',
+                    background: '#f8fafc',
+                    borderBottom: '1px solid var(--border-subtle)',
+                    borderRadius: '8px 8px 0 0'
+                  }}>
+                    <span style={{ fontWeight: 800, fontSize: '0.8rem', color: '#0f172a', textTransform: 'uppercase', marginRight: '0.3rem' }}>PERIODO:</span>
+                    {PERIODOS_DATOS.map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setDatosPeriodo(p.id)}
+                        style={{
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: '6px',
+                          padding: '0.3rem 0.6rem',
+                          cursor: 'pointer',
+                          fontWeight: 800,
+                          fontSize: '0.75rem',
+                          textTransform: 'uppercase',
+                          background: datosPeriodo === p.id ? '#0f172a' : '#ffffff',
+                          color: datosPeriodo === p.id ? '#ffffff' : '#334155'
+                        }}
+                      >{p.label}</button>
+                    ))}
+                  </div>
                   {(() => {
                     const totalPosesion = timerSeconds;
                     const rivalPeriods = [];
@@ -9812,8 +9850,12 @@ const minutosPorJornada = [];
                     const matriz = {};
                     acciones.forEach(a => matriz[a] = {});
                     finalizaciones.forEach(f => acciones.forEach(a => matriz[a][f] = 0));
+                    // Se filtra por periodo ANTES de cruzar acciones con finalizaciones,
+                    // para que una acción de otro tramo no se sume a este.
+                    const limites = limitesPartesDatos(construirPeriodos(actionLog), actionLog);
+                    const logPeriodo = [...actionLog].reverse().filter(entry => entryEnPeriodoDatos(entry, datosPeriodo, limites));
                     let ultimaAccion = null;
-                    [...actionLog].reverse().forEach(entry => {
+                    logPeriodo.forEach(entry => {
                       if (entry.type === 'accion' && acciones.includes(entry.name)) {
                         ultimaAccion = entry.name;
                       } else if (entry.type === 'finalizacion' && finalizaciones.includes(entry.name) && ultimaAccion) {
@@ -9825,7 +9867,7 @@ const minutosPorJornada = [];
                     if (filas.length === 0) {
                       return (
                         <span style={{ color: '#64748b', fontWeight: 600, fontSize: '0.85rem', textAlign: 'center' }}>
-                          Sin datos aún
+                          {datosPeriodo === 'todos' ? 'Sin datos aún' : 'Sin datos en este periodo'}
                         </span>
                       );
                     }
